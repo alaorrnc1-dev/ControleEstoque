@@ -4,6 +4,38 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>StockPro PDV — Frente de Caixa</title>
+    <script>
+        // Proteção de Rota: exige login ativo no Portal e permissão de PDV
+        window.__ACCESS_GRANTED__ = false;
+        (function () {
+            function blockAccess() {
+                if (window.location.protocol === 'blob:') {
+                    window.addEventListener('DOMContentLoaded', () => {
+                        document.body.innerHTML = `
+                            <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0f19;color:#f3f4f6;font-family:Inter,sans-serif;padding:24px;text-align:center;">
+                                <div style="max-width:400px;background:#111827;border:1px solid #374151;border-radius:20px;padding:28px;">
+                                    <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;">Acesso Restrito (PDV)</h2>
+                                    <p style="font-size:13px;color:#9ca3af;margin-bottom:16px;">Nenhuma sessão ativa encontrada. Faça login primeiro no <b>Portal (portal.html)</b> ou publique os arquivos no GitHub Pages.</p>
+                                    <button onclick="localStorage.setItem('stockpro_active_session', JSON.stringify({id:'demo-admin',name:'Administrador',username:'admin',role:'admin',can_estoque:true,can_pdv:true}));location.reload();" style="background:#ff5e00;color:#fff;border:none;border-radius:12px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;">Entrar em Modo Preview</button>
+                                </div>
+                            </div>`;
+                    });
+                } else {
+                    window.location.replace('./index.html');
+                }
+            }
+            try {
+                const session = JSON.parse(localStorage.getItem('stockpro_active_session') || 'null');
+                if (!session || !session.id || !session.can_pdv) {
+                    blockAccess();
+                } else {
+                    window.__ACCESS_GRANTED__ = true;
+                }
+            } catch (e) {
+                blockAccess();
+            }
+        })();
+    </script>
 
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -130,9 +162,13 @@
                 <i data-lucide="refresh-cw" id="pdv-sync-icon" class="w-4 h-4"></i>
             </button>
 
-            <a href="index.html" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs sm:text-sm font-medium transition" title="Ir para Controle de Estoque">
+            <a href="estoque.html" id="pdv-link-estoque" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs sm:text-sm font-medium transition" title="Ir para Controle de Estoque">
                 <i data-lucide="boxes" class="w-4 h-4 text-accent"></i>
                 <span class="hidden md:inline">Estoque</span>
+            </a>
+
+            <a href="index.html" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Voltar ao Portal / Trocar Usuário">
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
             </a>
 
             <button onclick="openConfigModal()" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Configurar Supabase">
@@ -404,6 +440,7 @@
         }
 
         async function initPDV() {
+            if (!window.__ACCESS_GRANTED__) return;
             // Carrega cache local compartilhado com index.html
             try {
                 const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -664,6 +701,8 @@
 
             const { subtotal, discount, total } = getTotals();
             const payMethod = document.querySelector('input[name="payMethod"]:checked').value;
+            const session = JSON.parse(localStorage.getItem('stockpro_active_session') || '{}');
+            const operatorTag = session.name ? ` [Op: ${session.name}]` : '';
             const notes = document.getElementById('checkout-notes').value.trim();
             const saleId = uuid();
             const shortId = saleId.slice(0, 6).toUpperCase();
@@ -709,7 +748,7 @@
                         quantity: item.quantity,
                         previous_qty: prev,
                         new_qty: next,
-                        notes: `Venda PDV #${shortId} (${payMethod.toUpperCase()})${notes ? ' - ' + notes : ''}`,
+                        notes: `Venda PDV #${shortId} (${payMethod.toUpperCase()})${operatorTag}${notes ? ' - ' + notes : ''}`,
                         created_at: now
                     };
 
