@@ -156,7 +156,7 @@
         <!-- Sidebar (Desktop & Tablet Landscape) -->
         <aside class="hidden lg:flex flex-col w-64 bg-bgPanel border-r border-borderSubtle fixed inset-y-0 left-0 z-30">
             <div class="p-5 border-b border-borderSubtle flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0">
+                <div id="sidebar-brand-logo" class="w-10 h-10 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0 overflow-hidden border border-borderSubtle/60">
                     <i data-lucide="boxes" class="w-6 h-6 text-white"></i>
                 </div>
                 <div class="overflow-hidden">
@@ -206,7 +206,7 @@
             <!-- Top Header -->
             <header id="top-header" class="sticky top-0 z-20 bg-bgPanel/90 backdrop-blur-md border-b border-borderSubtle px-4 lg:px-8 py-3 flex items-center justify-between gap-3">
                 <div class="flex items-center gap-3 min-w-0">
-                    <div class="lg:hidden w-9 h-9 rounded-lg bg-accent flex items-center justify-center shrink-0">
+                    <div id="mobile-brand-logo" class="lg:hidden w-9 h-9 rounded-lg bg-accent flex items-center justify-center shrink-0 overflow-hidden border border-borderSubtle/60">
                         <i data-lucide="boxes" class="w-5 h-5 text-white"></i>
                     </div>
                     <div class="min-w-0">
@@ -577,6 +577,21 @@
                             <div class="bg-bgCard border border-borderSubtle rounded-2xl p-5 space-y-4">
                                 <h3 class="font-bold text-lg flex items-center gap-2"><i data-lucide="sliders" class="w-5 h-5 text-accent"></i> Preferências Gerais</h3>
                                 <form onsubmit="saveSettings(event)" class="space-y-4">
+                                    <div class="flex items-center gap-3 bg-bgDark border border-borderSubtle rounded-xl p-3">
+                                        <div id="set-logo-preview" class="w-14 h-14 rounded-xl bg-bgCard border border-borderSubtle flex items-center justify-center overflow-hidden shrink-0">
+                                            <i data-lucide="image" class="w-6 h-6 text-gray-500"></i>
+                                        </div>
+                                        <div class="flex-1 space-y-2">
+                                            <p class="text-xs font-semibold text-gray-200">Logo do Comércio</p>
+                                            <div class="flex flex-wrap gap-2">
+                                                <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-accentSoft text-accent text-xs font-semibold hover:opacity-90">
+                                                    Escolher Imagem
+                                                    <input id="set-logo-file" type="file" accept="image/*" onchange="handleLogoUpload(event)" class="hidden">
+                                                </label>
+                                                <button type="button" onclick="clearLogo()" class="px-2.5 py-1.5 rounded-lg bg-bgCard border border-borderSubtle text-xs text-gray-300 hover:text-red-400">Remover</button>
+                                            </div>
+                                        </div>
+                                    </div>
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div>
                                             <label class="block text-xs text-gray-400 mb-1">Nome da Empresa</label>
@@ -789,6 +804,7 @@
             settings: {
                 id: 'default',
                 company_name: 'StockPro ERP',
+                logo_url: '',
                 theme: 'orange',
                 low_stock_alert: 5
             },
@@ -1214,6 +1230,20 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
 
         function updateBranding() {
             document.getElementById('sidebar-company-name').textContent = state.settings.company_name || 'StockPro ERP';
+            const logoUrl = state.settings.logo_url || '';
+            ['sidebar-brand-logo', 'mobile-brand-logo'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.innerHTML = logoUrl
+                    ? `<img src="${logoUrl}" alt="Logo" class="w-full h-full object-cover">`
+                    : `<i data-lucide="boxes" class="w-5 h-5 text-white"></i>`;
+            });
+            const prev = document.getElementById('set-logo-preview');
+            if (prev) {
+                prev.innerHTML = logoUrl
+                    ? `<img src="${logoUrl}" alt="Logo" class="w-full h-full object-cover">`
+                    : `<i data-lucide="image" class="w-6 h-6 text-gray-500"></i>`;
+            }
             try {
                 const session = JSON.parse(localStorage.getItem('stockpro_active_session') || 'null');
                 if (session && session.name) {
@@ -1222,17 +1252,6 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
                     document.getElementById('sidebar-operator-avatar').textContent = initials || 'US';
                 }
             } catch (e) {}
-        }
-
-        function refreshAllViews() {
-            populateFilterSelects();
-            renderDashboard();
-            renderProducts();
-            populateMovementSelect();
-            renderRecentMovements();
-            renderSuppliersAndCategories();
-            renderInventory();
-            renderHistory();
             lucide.createIcons();
         }
 
@@ -1690,6 +1709,32 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
         function populateSettingsForm() {
             document.getElementById('set-company').value = state.settings.company_name || 'StockPro ERP';
             document.getElementById('set-low-alert').value = state.settings.low_stock_alert || 5;
+            updateBranding();
+        }
+        function handleLogoUpload(e) {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const scale = Math.min(1, 240 / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    state.settings.logo_url = canvas.toDataURL('image/png');
+                    updateBranding();
+                    showToast('Logo carregada! Clique em Salvar Preferências.', 'info');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+        function clearLogo() {
+            state.settings.logo_url = '';
+            updateBranding();
         }
         async function saveSettings(e) {
             e.preventDefault();
@@ -1697,7 +1742,10 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             state.settings.low_stock_alert = Number(document.getElementById('set-low-alert').value) || 5;
             state.settings.updated_at = new Date().toISOString();
             saveLocal();
-            if (sbClient) await sbClient.from('app_settings').upsert(state.settings);
+            if (sbClient) {
+                const { error } = await sbClient.from('app_settings').upsert(state.settings);
+                if (error) showToast('Salvo local (aviso nuvem: ' + error.message + ')', 'warning');
+            }
             updateBranding();
             showToast('Preferências salvas!', 'success');
         }

@@ -143,7 +143,7 @@
     <!-- Header -->
     <header class="bg-bgPanel border-b border-borderSubtle px-4 py-3 flex items-center justify-between gap-3 shrink-0 z-20">
         <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0">
+            <div id="pdv-brand-logo" class="w-9 h-9 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0 overflow-hidden border border-borderSubtle/60">
                 <i data-lucide="shopping-cart" class="w-5 h-5 text-white"></i>
             </div>
             <div class="min-w-0">
@@ -390,7 +390,7 @@
         let sbChannel = null;
         let html5QrCode = null;
         let products = [];
-        let settings = { company_name: 'StockPro PDV', theme: 'orange' };
+        let settings = { company_name: 'StockPro PDV', logo_url: '', theme: 'orange' };
         let selectedCategory = 'Todas';
         let cart = [];
         let lastReceiptText = '';
@@ -437,39 +437,12 @@
         function applyTheme(theme = 'orange') {
             document.documentElement.setAttribute('data-theme', theme);
             document.getElementById('pdv-company-name').textContent = (settings.company_name || 'StockPro') + ' PDV';
-        }
-
-        async function initPDV() {
-            if (!window.__ACCESS_GRANTED__) return;
-            // Carrega cache local compartilhado com index.html
-            try {
-                const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-                if (cached.products) products = cached.products;
-                if (cached.settings) { settings = cached.settings; applyTheme(settings.theme); }
-            } catch (e) {}
-
-            renderCategories();
-            renderCatalog();
-            renderCart();
-
-            // Conecta ao Supabase usando as mesmas credenciais do index.html
-            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
-            if (cfg.url && cfg.key) {
-                document.getElementById('cfg-url').value = cfg.url;
-                document.getElementById('cfg-key').value = cfg.key;
-                await connectSupabase(cfg.url, cfg.key);
-            } else {
-                setSyncUI('offline');
+            const logoEl = document.getElementById('pdv-brand-logo');
+            if (logoEl) {
+                logoEl.innerHTML = settings.logo_url
+                    ? `<img src="${settings.logo_url}" alt="Logo" class="w-full h-full object-cover">`
+                    : `<i data-lucide="shopping-cart" class="w-5 h-5 text-white"></i>`;
             }
-
-            // Atalho F2 para finalizar venda
-            document.addEventListener('keydown', (e) => {
-                if (e.key === 'F2' && cart.length > 0) {
-                    e.preventDefault();
-                    openCheckoutModal();
-                }
-            });
-
             lucide.createIcons();
         }
 
@@ -790,6 +763,7 @@
 
             document.getElementById('receipt-print-area').innerHTML = `
                 <div class="text-center border-b border-dashed border-gray-400 pb-2">
+                    ${settings.logo_url ? `<img src="${settings.logo_url}" alt="Logo" style="max-height:48px;margin:0 auto 4px;object-fit:contain;">` : ''}
                     <p class="font-bold text-sm">${company}</p>
                     <p>COMPROVANTE NÃO FISCAL</p>
                     <p>Venda #${shortId} • ${dt}</p>
@@ -847,6 +821,50 @@
             closeConfigModal();
             await connectSupabase(url, key);
             showToast('Supabase conectado!', 'success');
+        }
+
+        // Inicialização do PDV: aplica tema/logo, carrega cache local e conecta ao Supabase
+        async function initPDV() {
+            if (!window.__ACCESS_GRANTED__) return;
+
+            try {
+                const erpCache = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+                if (erpCache.settings) {
+                    settings = { ...settings, ...erpCache.settings };
+                }
+                if (Array.isArray(erpCache.products) && erpCache.products.length) {
+                    products = erpCache.products;
+                }
+            } catch (e) {
+                console.warn('Erro ao ler cache local no PDV:', e);
+            }
+
+            applyTheme(settings.theme || 'orange');
+            renderCategories();
+            renderCatalog();
+            renderCart();
+            setSyncUI('offline');
+
+            try {
+                const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+                if (cfg.url && cfg.key) {
+                    document.getElementById('cfg-url').value = cfg.url;
+                    document.getElementById('cfg-key').value = cfg.key;
+                    await connectSupabase(cfg.url, cfg.key);
+                }
+            } catch (e) {
+                console.warn('Erro ao carregar configuração do Supabase no PDV:', e);
+            }
+
+            // Atalho F2 para abrir o modal de pagamento
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'F2' && cart.length > 0) {
+                    e.preventDefault();
+                    openCheckoutModal();
+                }
+            });
+
+            lucide.createIcons();
         }
 
         window.onload = initPDV;
