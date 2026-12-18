@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StockPro — Portal de Acesso & Usuários</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Supabase JS v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        bgDark: '#0b0f19',
+                        bgPanel: '#111827',
+                        bgCard: '#1f2937',
+                        borderSubtle: '#374151',
+                        accent: 'var(--accent-color)',
+                        accentHover: 'var(--accent-hover)',
+                        accentSoft: 'var(--accent-soft)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --accent-color: #ff5e00;
+            --accent-hover: #e05300;
+            --accent-soft: rgba(255, 94, 0, 0.15);
+        }
+        [data-theme="blue"] {
+            --accent-color: #06b6d4;
+            --accent-hover: #0891b2;
+            --accent-soft: rgba(6, 182, 212, 0.15);
+        }
+        [data-theme="emerald"] {
+            --accent-color: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.15);
+        }
+
+        body {
+            background-color: #0b0f19;
+            color: #f3f4f6;
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        #toast-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            pointer-events: none;
+        }
+        .toast {
+            pointer-events: auto;
+            animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Toasts -->
+    <div id="toast-container"></div>
+
+    <!-- ========================================================= -->
+    <!-- TELA 1: LOGIN (PORTA DE ENTRADA)                          -->
+    <!-- ========================================================= -->
+    <main id="screen-login" class="flex-1 flex items-center justify-center p-4">
+        <div class="w-full max-w-md space-y-6">
+            <!-- Brand Header -->
+            <div class="text-center space-y-2">
+                <div class="w-14 h-14 rounded-2xl bg-accent mx-auto flex items-center justify-center shadow-xl">
+                    <i data-lucide="shield-check" class="w-8 h-8 text-white"></i>
+                </div>
+                <h1 id="login-company-name" class="text-2xl font-extrabold tracking-tight">StockPro Suite</h1>
+                <p class="text-xs sm:text-sm text-gray-400">Identifique-se para acessar o Estoque e o PDV</p>
+            </div>
+
+            <!-- Login Card -->
+            <div class="bg-bgPanel border border-borderSubtle rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5">
+                <form onsubmit="handleLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-400 mb-1.5">Usuário ou E-mail</label>
+                        <div class="relative">
+                            <i data-lucide="user" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input id="login-user" type="text" required placeholder="admin ou admin@empresa.com" autocomplete="username"
+                                class="w-full bg-bgDark border border-borderSubtle rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-accent">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-gray-400 mb-1.5">Senha</label>
+                        <div class="relative">
+                            <i data-lucide="lock" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                            <input id="login-pass" type="password" required placeholder="••••••••" autocomplete="current-password"
+                                class="w-full bg-bgDark border border-borderSubtle rounded-xl pl-10 pr-10 py-3 text-sm focus:outline-none focus:border-accent">
+                            <button type="button" onclick="togglePassVisibility('login-pass')" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="btn-login"
+                        class="w-full py-3.5 rounded-xl bg-accent hover:bg-accentHover text-white font-bold text-sm shadow-lg transition active:scale-95 flex items-center justify-center gap-2">
+                        <i data-lucide="log-in" class="w-4 h-4"></i> Entrar no Sistema
+                    </button>
+                </form>
+
+                <!-- Status & Config Link -->
+                <div class="pt-3 border-t border-borderSubtle flex items-center justify-between text-xs text-gray-400">
+                    <span class="flex items-center gap-1.5">
+                        <span id="login-sync-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+                        <span id="login-sync-text">Modo Local</span>
+                    </span>
+                    <button type="button" onclick="openSetupModal()" class="text-accent hover:underline font-medium flex items-center gap-1">
+                        <i data-lucide="database" class="w-3.5 h-3.5"></i> Configurar Supabase
+                    </button>
+                </div>
+            </div>
+
+            <!-- First Access Hint -->
+            <p id="default-creds-hint" class="text-center text-xs text-gray-500">
+                Primeiro acesso padrão: usuário <b class="text-gray-300">admin</b> • senha <b class="text-gray-300">1234</b>
+            </p>
+        </div>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- TELA 2: HUB CENTRAL & GERENCIAMENTO DE USUÁRIOS           -->
+    <!-- ========================================================= -->
+    <div id="screen-hub" class="hidden flex-1 flex flex-col">
+
+        <!-- Top Navbar -->
+        <header class="bg-bgPanel border-b border-borderSubtle px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-20">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-accent flex items-center justify-center shadow shrink-0">
+                    <i data-lucide="layout-grid" class="w-5 h-5 text-white"></i>
+                </div>
+                <div class="min-w-0">
+                    <h1 id="hub-company-name" class="font-bold text-sm sm:text-base truncate">StockPro Suite</h1>
+                    <p class="text-[11px] text-gray-400 truncate">Central de Módulos & Acessos</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                <div class="hidden sm:flex items-center gap-2 bg-bgCard border border-borderSubtle rounded-xl px-3 py-1.5">
+                    <div id="current-user-avatar" class="w-6 h-6 rounded-full bg-accentSoft text-accent text-xs font-bold flex items-center justify-center">AD</div>
+                    <div class="text-xs">
+                        <p id="current-user-name" class="font-semibold leading-none">Administrador</p>
+                        <p id="current-user-role" class="text-[10px] text-gray-400 uppercase mt-0.5">ADMIN</p>
+                    </div>
+                </div>
+
+                <button onclick="openSetupModal()" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Configurações Supabase & Caminhos">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                </button>
+
+                <button onclick="handleLogout()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs sm:text-sm font-semibold transition">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Sair</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Hub Content -->
+        <main class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 space-y-8">
+
+            <!-- Welcome & Module Launcher -->
+            <section class="space-y-4">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-extrabold">Olá, <span id="welcome-name" class="text-accent">Administrador</span>!</h2>
+                    <p class="text-xs sm:text-sm text-gray-400 mt-0.5">Selecione qual módulo do sistema você deseja abrir agora.</p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Card: Controle de Estoque -->
+                    <a id="card-mod-estoque" href="estoque.html" onclick="return checkModuleAccess('estoque')"
+                        class="group bg-bgPanel border border-borderSubtle hover:border-accent rounded-2xl p-6 flex flex-col justify-between gap-5 transition shadow-lg">
+                        <div class="flex items-start justify-between">
+                            <div class="w-12 h-12 rounded-2xl bg-accentSoft text-accent flex items-center justify-center group-hover:scale-110 transition">
+                                <i data-lucide="boxes" class="w-6 h-6"></i>
+                            </div>
+                            <span id="badge-mod-estoque" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400">Liberado</span>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold group-hover:text-accent transition">Controle de Estoque</h3>
+                            <p class="text-xs text-gray-400 mt-1">Dashboard, produtos, entrada de NF-e XML, inventário, fornecedores e auditoria.</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs font-bold text-accent">
+                            <span>Acessar Estoque</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </div>
+                    </a>
+
+                    <!-- Card: Frente de Caixa PDV -->
+                    <a id="card-mod-pdv" href="pdv.html" onclick="return checkModuleAccess('pdv')"
+                        class="group bg-bgPanel border border-borderSubtle hover:border-accent rounded-2xl p-6 flex flex-col justify-between gap-5 transition shadow-lg">
+                        <div class="flex items-start justify-between">
+                            <div class="w-12 h-12 rounded-2xl bg-blue-500/15 text-blue-400 flex items-center justify-center group-hover:scale-110 transition">
+                                <i data-lucide="shopping-cart" class="w-6 h-6"></i>
+                            </div>
+                            <span id="badge-mod-pdv" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400">Liberado</span>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold group-hover:text-blue-400 transition">Frente de Caixa (PDV)</h3>
+                            <p class="text-xs text-gray-400 mt-1">Vendas rápidas, leitor de código de barras, carrinho, troco, comprovante e baixa automática.</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs font-bold text-blue-400">
+                            <span>Abrir Frente de Caixa</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </div>
+                    </a>
+
+                    <!-- Card: Meus Dados / Senha -->
+                    <button onclick="openUserModal(currentUser.id, true)"
+                        class="text-left group bg-bgPanel border border-borderSubtle hover:border-emerald-500 rounded-2xl p-6 flex flex-col justify-between gap-5 transition shadow-lg">
+                        <div class="flex items-start justify-between">
+                            <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition">
+                                <i data-lucide="key-round" class="w-6 h-6"></i>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-800 text-gray-300">Minha Conta</span>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-bold group-hover:text-emerald-400 transition">Perfil & Senha</h3>
+                            <p class="text-xs text-gray-400 mt-1">Atualize seu nome de exibição, e-mail de acesso ou altere sua senha pessoal.</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                            <span>Editar Meus Dados</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </div>
+                    </button>
+                </div>
+            </section>
+
+            <!-- User Management Section (Visible for Admin / Gerente) -->
+            <section id="admin-users-section" class="space-y-4">
+                <div class="bg-bgPanel border border-borderSubtle rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h3 class="font-bold text-lg flex items-center gap-2">
+                            <i data-lucide="users" class="w-5 h-5 text-accent"></i> Gerenciamento de Usuários
+                        </h3>
+                        <p class="text-xs text-gray-400 mt-0.5">Cadastre operadores, defina permissões por módulo (Estoque / PDV) e controle acessos.</p>
+                    </div>
+                    <div class="flex gap-2 shrink-0">
+                        <button onclick="syncUsersFromCloud(true)" class="px-3.5 py-2.5 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs font-semibold flex items-center gap-1.5">
+                            <i data-lucide="refresh-cw" class="w-4 h-4 text-accent"></i> Sincronizar
+                        </button>
+                        <button onclick="openUserModal()" class="px-4 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white text-xs sm:text-sm font-bold shadow flex items-center gap-1.5">
+                            <i data-lucide="user-plus" class="w-4 h-4"></i> Novo Usuário
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Users Table / Cards -->
+                <div class="bg-bgPanel border border-borderSubtle rounded-2xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse hidden md:table">
+                            <thead>
+                                <tr class="bg-bgCard/60 border-b border-borderSubtle text-xs uppercase text-gray-400">
+                                    <th class="py-3.5 px-4">Usuário</th>
+                                    <th class="py-3.5 px-4">Cargo / Perfil</th>
+                                    <th class="py-3.5 px-4 text-center">Permissões</th>
+                                    <th class="py-3.5 px-4 text-center">Status</th>
+                                    <th class="py-3.5 px-4 text-right">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="users-table-body" class="divide-y divide-borderSubtle text-sm"></tbody>
+                        </table>
+                    </div>
+                    <div id="users-mobile-list" class="md:hidden divide-y divide-borderSubtle"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: CADASTRAR / EDITAR USUÁRIO                         -->
+    <!-- ========================================================= -->
+    <div id="user-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 id="user-modal-title" class="font-bold text-lg">Novo Usuário</h3>
+                <button onclick="closeUserModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form onsubmit="saveUser(event)" class="p-5 space-y-4">
+                <input type="hidden" id="u-id">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs text-gray-400 mb-1">Nome Completo *</label>
+                        <input id="u-name" type="text" required placeholder="Ex: João Silva" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Login (Usuário ou E-mail) *</label>
+                        <input id="u-username" type="text" required placeholder="joao.silva" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Senha *</label>
+                        <input id="u-password" type="text" required placeholder="Defina uma senha" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div id="u-role-group">
+                        <label class="block text-xs text-gray-400 mb-1">Perfil de Acesso</label>
+                        <select id="u-role" onchange="autoAdjustPermissionsByRole()" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                            <option value="admin">Administrador (Total)</option>
+                            <option value="gerente">Gerente (Estoque + PDV)</option>
+                            <option value="operador">Operador de Caixa (Só PDV)</option>
+                            <option value="estoquista">Estoquista (Só Estoque)</option>
+                        </select>
+                    </div>
+                    <div id="u-status-group">
+                        <label class="block text-xs text-gray-400 mb-1">Status da Conta</label>
+                        <select id="u-active" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                            <option value="true">Ativo (Acesso Liberado)</option>
+                            <option value="false">Bloqueado (Sem Acesso)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Module Checkboxes -->
+                <div id="u-perms-group" class="bg-bgDark border border-borderSubtle rounded-xl p-3.5 space-y-2">
+                    <p class="text-xs font-semibold text-gray-300">Módulos permitidos para este usuário:</p>
+                    <div class="flex flex-wrap gap-4 pt-1">
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                            <input id="u-perm-estoque" type="checkbox" checked class="rounded bg-bgCard border-borderSubtle text-accent focus:ring-0">
+                            Controle de Estoque
+                        </label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                            <input id="u-perm-pdv" type="checkbox" checked class="rounded bg-bgCard border-borderSubtle text-accent focus:ring-0">
+                            Frente de Caixa (PDV)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeUserModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button type="submit" class="px-6 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white font-bold text-sm">Salvar Usuário</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL: CONFIGURAÇÃO SUPABASE & ROTAS DOS ARQUIVOS         -->
+    <!-- ========================================================= -->
+    <div id="setup-modal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-lg rounded-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Supabase & Arquivos do Repositório</h3>
+                <button onclick="closeSetupModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-4">
+                <div class="space-y-3">
+                    <p class="text-xs text-gray-400">As credenciais do Supabase são compartilhadas automaticamente entre <b>Portal</b>, <b>Estoque</b> e <b>PDV</b>.</p>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Project URL</label>
+                        <input id="cfg-url" type="url" placeholder="https://seu-projeto.supabase.co" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Anon / Public Key</label>
+                        <input id="cfg-key" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                </div>
+
+                <div class="bg-bgDark border border-borderSubtle rounded-xl p-3.5 space-y-3">
+                    <p class="text-xs font-bold text-gray-300">Nomes dos arquivos no seu GitHub Pages:</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-[11px] text-gray-400 mb-1">Arquivo do Estoque</label>
+                            <input id="cfg-path-estoque" type="text" value="estoque.html" class="w-full bg-bgCard border border-borderSubtle rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-accent">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-gray-400 mb-1">Arquivo do PDV</label>
+                            <input id="cfg-path-pdv" type="text" value="pdv.html" class="w-full bg-bgCard border border-borderSubtle rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-accent">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-gray-400 leading-relaxed">
+                        💡 <b>Dica:</b> No GitHub, renomeie este Portal para <code class="text-accent">index.html</code> (para abrir primeiro) e o sistema de estoque para <code class="text-accent">estoque.html</code>.
+                    </p>
+                </div>
+
+                <button onclick="copyUsersSQL()" class="w-full py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-semibold flex items-center justify-center gap-2">
+                    <i data-lucide="copy" class="w-4 h-4 text-accent"></i> Copiar SQL da Tabela de Usuários (app_users)
+                </button>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button onclick="closeSetupModal()" class="px-4 py-2 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button onclick="saveSetupConfig()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">Salvar e Conectar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SB_CONFIG_KEY = 'stockpro_supabase_cfg';
+        const USERS_LOCAL_KEY = 'stockpro_app_users_v1';
+        const SESSION_KEY = 'stockpro_active_session';
+        const ROUTES_KEY = 'stockpro_module_routes';
+
+        let sbClient = null;
+        let users = [];
+        let currentUser = null;
+        let routes = { estoque: 'estoque.html', pdv: 'pdv.html' };
+
+        const USERS_SQL = `-- Execute no SQL Editor do Supabase para criar o controle de usuários
+create table if not exists public.app_users (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  username text unique not null,
+  password text not null,
+  role text not null default 'operador', -- 'admin', 'gerente', 'operador', 'estoquista'
+  can_estoque boolean default true,
+  can_pdv boolean default true,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+
+grant select, insert, update, delete on table public.app_users to anon, authenticated;
+alter table public.app_users enable row level security;
+create policy "Acesso total app_users" on public.app_users for all using (true) with check (true);
+
+-- Usuário Administrador inicial (altere a senha após o primeiro login)
+insert into public.app_users (name, username, password, role, can_estoque, can_pdv, active)
+values ('Administrador', 'admin', '1234', 'admin', true, true, true)
+on conflict (username) do nothing;`;
+
+        const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                warning: 'bg-amber-500 text-black',
+                info: 'bg-bgCard border border-borderSubtle text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `toast px-4 py-3 rounded-xl shadow-2xl text-sm font-medium ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3000);
+        }
+
+        function togglePassVisibility(id) {
+            const inp = document.getElementById(id);
+            inp.type = inp.type === 'password' ? 'text' : 'password';
+        }
+
+        function saveUsersLocal() {
+            localStorage.setItem(USERS_LOCAL_KEY, JSON.stringify(users));
+        }
+
+        function ensureDefaultAdmin() {
+            if (!users.length) {
+                users = [{
+                    id: uuid(),
+                    name: 'Administrador',
+                    username: 'admin',
+                    password: '1234',
+                    role: 'admin',
+                    can_estoque: true,
+                    can_pdv: true,
+                    active: true,
+                    created_at: new Date().toISOString()
+                }];
+                saveUsersLocal();
+            }
+        }
+
+        async function initPortal() {
+            // Carrega rotas configuradas
+            try {
+                const savedRoutes = JSON.parse(localStorage.getItem(ROUTES_KEY) || '{}');
+                if (savedRoutes.estoque) routes.estoque = savedRoutes.estoque;
+                if (savedRoutes.pdv) routes.pdv = savedRoutes.pdv;
+            } catch {}
+            document.getElementById('cfg-path-estoque').value = routes.estoque;
+            document.getElementById('cfg-path-pdv').value = routes.pdv;
+
+            // Carrega tema/nome da empresa do cache compartilhado
+            try {
+                const erpCache = JSON.parse(localStorage.getItem('stockpro_erp_cloud_v2') || '{}');
+                if (erpCache.settings) {
+                    document.documentElement.setAttribute('data-theme', erpCache.settings.theme || 'orange');
+                    const cname = erpCache.settings.company_name || 'StockPro Suite';
+                    document.getElementById('login-company-name').textContent = cname;
+                    document.getElementById('hub-company-name').textContent = cname;
+                }
+            } catch {}
+
+            // Carrega usuários locais
+            try {
+                users = JSON.parse(localStorage.getItem(USERS_LOCAL_KEY) || '[]');
+            } catch { users = []; }
+            ensureDefaultAdmin();
+
+            // Conecta ao Supabase se já configurado
+            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+            if (cfg.url && cfg.key) {
+                document.getElementById('cfg-url').value = cfg.url;
+                document.getElementById('cfg-key').value = cfg.key;
+                await connectSupabase(cfg.url, cfg.key);
+            }
+
+            // Verifica se já existe sessão ativa
+            const savedSession = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+            if (savedSession && savedSession.id) {
+                const freshUser = users.find(u => u.id === savedSession.id || u.username === savedSession.username);
+                if (freshUser && freshUser.active) {
+                    currentUser = freshUser;
+                    showHubScreen();
+                } else {
+                    localStorage.removeItem(SESSION_KEY);
+                }
+            }
+
+            lucide.createIcons();
+        }
+
+        async function connectSupabase(url, key) {
+            try {
+                sbClient = window.supabase.createClient(url, key);
+                document.getElementById('login-sync-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+                document.getElementById('login-sync-text').textContent = 'Nuvem Conectada';
+                await syncUsersFromCloud(false);
+            } catch (e) {
+                sbClient = null;
+                document.getElementById('login-sync-dot').className = 'w-2 h-2 rounded-full bg-red-400';
+                document.getElementById('login-sync-text').textContent = 'Erro Supabase';
+            }
+        }
+
+        async function syncUsersFromCloud(notify = true) {
+            if (!sbClient) {
+                if (notify) showToast('Configure o Supabase primeiro.', 'warning');
+                return;
+            }
+            try {
+                const [uRes, sRes] = await Promise.all([
+                    sbClient.from('app_users').select('*').order('created_at', { ascending: true }),
+                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle()
+                ]);
+                if (sRes.data) {
+                    document.documentElement.setAttribute('data-theme', sRes.data.theme || 'orange');
+                    const cname = sRes.data.company_name || 'StockPro Suite';
+                    document.getElementById('login-company-name').textContent = cname;
+                    document.getElementById('hub-company-name').textContent = cname;
+                }
+                if (uRes.error) throw uRes.error;
+                if (uRes.data && uRes.data.length > 0) {
+                    users = uRes.data;
+                    saveUsersLocal();
+                    document.getElementById('default-creds-hint').classList.add('hidden');
+                }
+                if (currentUser) renderUsersList();
+                if (notify) showToast('Lista de usuários sincronizada!', 'success');
+            } catch (e) {
+                if (notify) showToast('Aviso: crie a tabela app_users no SQL Editor (' + e.message + ')', 'warning');
+            }
+        }
+
+        // --- LOGIN / LOGOUT ---
+        async function handleLogin(e) {
+            e.preventDefault();
+            const loginInput = document.getElementById('login-user').value.trim().toLowerCase();
+            const passInput = document.getElementById('login-pass').value;
+
+            // Tenta buscar usuários atualizados antes de validar
+            if (sbClient) await syncUsersFromCloud(false);
+
+            const found = users.find(u => u.username.toLowerCase() === loginInput && u.password === passInput);
+            if (!found) {
+                return showToast('Usuário ou senha incorretos.', 'error');
+            }
+            if (!found.active) {
+                return showToast('Esta conta está bloqueada. Contate o administrador.', 'error');
+            }
+
+            currentUser = found;
+            localStorage.setItem(SESSION_KEY, JSON.stringify({
+                id: found.id,
+                name: found.name,
+                username: found.username,
+                role: found.role,
+                can_estoque: found.can_estoque,
+                can_pdv: found.can_pdv,
+                login_at: new Date().toISOString()
+            }));
+
+            showToast(`Bem-vindo(a), ${found.name}!`, 'success');
+            showHubScreen();
+        }
+
+        function handleLogout() {
+            currentUser = null;
+            localStorage.removeItem(SESSION_KEY);
+            document.getElementById('login-pass').value = '';
+            document.getElementById('screen-hub').classList.add('hidden');
+            document.getElementById('screen-login').classList.remove('hidden');
+            showToast('Sessão encerrada.', 'info');
+        }
+
+        function showHubScreen() {
+            document.getElementById('screen-login').classList.add('hidden');
+            document.getElementById('screen-hub').classList.remove('hidden');
+
+            const initials = currentUser.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
+            document.getElementById('current-user-avatar').textContent = initials || 'US';
+            document.getElementById('current-user-name').textContent = currentUser.name;
+            document.getElementById('current-user-role').textContent = currentUser.role;
+            document.getElementById('welcome-name').textContent = currentUser.name.split(' ')[0];
+
+            // Atualiza links e permissões visuais dos módulos
+            const cardEst = document.getElementById('card-mod-estoque');
+            const badgeEst = document.getElementById('badge-mod-estoque');
+            cardEst.href = routes.estoque;
+            if (currentUser.can_estoque) {
+                cardEst.classList.remove('opacity-50');
+                badgeEst.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400';
+                badgeEst.textContent = 'Liberado';
+            } else {
+                cardEst.classList.add('opacity-50');
+                badgeEst.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/15 text-red-400';
+                badgeEst.textContent = 'Bloqueado';
+            }
+
+            const cardPdv = document.getElementById('card-mod-pdv');
+            const badgePdv = document.getElementById('badge-mod-pdv');
+            cardPdv.href = routes.pdv;
+            if (currentUser.can_pdv) {
+                cardPdv.classList.remove('opacity-50');
+                badgePdv.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400';
+                badgePdv.textContent = 'Liberado';
+            } else {
+                cardPdv.classList.add('opacity-50');
+                badgePdv.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/15 text-red-400';
+                badgePdv.textContent = 'Bloqueado';
+            }
+
+            // Apenas Admin ou Gerente vê o gerenciamento completo de usuários
+            const isManager = currentUser.role === 'admin' || currentUser.role === 'gerente';
+            document.getElementById('admin-users-section').classList.toggle('hidden', !isManager);
+            if (isManager) renderUsersList();
+
+            lucide.createIcons();
+        }
+
+        function checkModuleAccess(mod) {
+            if (!currentUser) return false;
+            if (mod === 'estoque' && !currentUser.can_estoque) {
+                showToast('Seu perfil não tem permissão para acessar o Estoque.', 'error');
+                return false;
+            }
+            if (mod === 'pdv' && !currentUser.can_pdv) {
+                showToast('Seu perfil não tem permissão para acessar o PDV.', 'error');
+                return false;
+            }
+            return true;
+        }
+
+        // --- USER CRUD ---
+        function renderUsersList() {
+            const roleLabels = {
+                admin: 'Administrador',
+                gerente: 'Gerente',
+                operador: 'Operador PDV',
+                estoquista: 'Estoquista'
+            };
+
+            document.getElementById('users-table-body').innerHTML = users.map(u => `
+                <tr class="hover:bg-gray-800/40">
+                    <td class="py-3.5 px-4">
+                        <p class="font-semibold">${u.name}</p>
+                        <p class="text-xs text-gray-400">@${u.username}</p>
+                    </td>
+                    <td class="py-3.5 px-4 text-xs font-medium text-gray-300">${roleLabels[u.role] || u.role}</td>
+                    <td class="py-3.5 px-4 text-center space-x-1">
+                        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${u.can_estoque ? 'bg-accentSoft text-accent' : 'bg-gray-800 text-gray-500 line-through'}">Estoque</span>
+                        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${u.can_pdv ? 'bg-blue-500/15 text-blue-400' : 'bg-gray-800 text-gray-500 line-through'}">PDV</span>
+                    </td>
+                    <td class="py-3.5 px-4 text-center">
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${u.active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}">
+                            ${u.active ? 'Ativo' : 'Bloqueado'}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4 text-right space-x-1">
+                        <button onclick="openUserModal('${u.id}')" class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-300" title="Editar"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                        ${u.id !== currentUser.id ? `<button onclick="deleteUser('${u.id}')" class="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400" title="Excluir"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+
+            document.getElementById('users-mobile-list').innerHTML = users.map(u => `
+                <div class="p-4 flex items-center justify-between gap-3">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex items-center gap-2">
+                            <p class="font-bold text-sm truncate">${u.name}</p>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${u.active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}">${u.active ? 'Ativo' : 'Bloqueado'}</span>
+                        </div>
+                        <p class="text-xs text-gray-400">@${u.username} • ${roleLabels[u.role] || u.role}</p>
+                        <div class="flex gap-1.5 pt-0.5">
+                            ${u.can_estoque ? '<span class="px-2 py-0.5 rounded bg-accentSoft text-accent text-[10px] font-bold">Estoque</span>' : ''}
+                            ${u.can_pdv ? '<span class="px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 text-[10px] font-bold">PDV</span>' : ''}
+                        </div>
+                    </div>
+                    <div class="flex flex-col gap-1 shrink-0">
+                        <button onclick="openUserModal('${u.id}')" class="p-2 rounded-lg bg-bgDark border border-borderSubtle text-gray-300"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                        ${u.id !== currentUser.id ? `<button onclick="deleteUser('${u.id}')" class="p-2 rounded-lg bg-red-500/10 text-red-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function autoAdjustPermissionsByRole() {
+            const role = document.getElementById('u-role').value;
+            document.getElementById('u-perm-estoque').checked = (role === 'admin' || role === 'gerente' || role === 'estoquista');
+            document.getElementById('u-perm-pdv').checked = (role === 'admin' || role === 'gerente' || role === 'operador');
+        }
+
+        function openUserModal(id = null, selfEditOnly = false) {
+            document.getElementById('u-id').value = id || '';
+            document.getElementById('user-modal-title').textContent = selfEditOnly ? 'Editar Meu Perfil' : (id ? 'Editar Usuário' : 'Novo Usuário');
+
+            // Se não for admin/gerente editando a si mesmo, oculta cargo/permissões
+            const hideAdminFields = selfEditOnly && currentUser.role !== 'admin';
+            document.getElementById('u-role-group').classList.toggle('hidden', hideAdminFields);
+            document.getElementById('u-status-group').classList.toggle('hidden', hideAdminFields);
+            document.getElementById('u-perms-group').classList.toggle('hidden', hideAdminFields);
+
+            if (id) {
+                const u = users.find(x => x.id === id);
+                if (u) {
+                    document.getElementById('u-name').value = u.name;
+                    document.getElementById('u-username').value = u.username;
+                    document.getElementById('u-password').value = u.password;
+                    document.getElementById('u-role').value = u.role;
+                    document.getElementById('u-active').value = String(u.active);
+                    document.getElementById('u-perm-estoque').checked = !!u.can_estoque;
+                    document.getElementById('u-perm-pdv').checked = !!u.can_pdv;
+                }
+            } else {
+                document.getElementById('u-name').value = '';
+                document.getElementById('u-username').value = '';
+                document.getElementById('u-password').value = '';
+                document.getElementById('u-role').value = 'operador';
+                document.getElementById('u-active').value = 'true';
+                autoAdjustPermissionsByRole();
+            }
+            document.getElementById('user-modal').classList.remove('hidden');
+        }
+        function closeUserModal() { document.getElementById('user-modal').classList.add('hidden'); }
+
+        async function saveUser(e) {
+            e.preventDefault();
+            const id = document.getElementById('u-id').value || uuid();
+            const username = document.getElementById('u-username').value.trim().toLowerCase();
+
+            if (users.some(u => u.username.toLowerCase() === username && u.id !== id)) {
+                return showToast('Já existe um usuário com este login.', 'error');
+            }
+
+            const userObj = {
+                id,
+                name: document.getElementById('u-name').value.trim(),
+                username,
+                password: document.getElementById('u-password').value,
+                role: document.getElementById('u-role').value,
+                active: document.getElementById('u-active').value === 'true',
+                can_estoque: document.getElementById('u-perm-estoque').checked,
+                can_pdv: document.getElementById('u-perm-pdv').checked,
+                created_at: new Date().toISOString()
+            };
+
+            const idx = users.findIndex(x => x.id === id);
+            if (idx >= 0) users[idx] = { ...users[idx], ...userObj };
+            else users.push(userObj);
+
+            saveUsersLocal();
+
+            if (sbClient) {
+                const { error } = await sbClient.from('app_users').upsert(userObj);
+                if (error) showToast('Salvo local (Erro nuvem: ' + error.message + ')', 'warning');
+                else showToast('Usuário salvo na nuvem!', 'success');
+            } else {
+                showToast('Usuário salvo localmente!', 'success');
+            }
+
+            if (currentUser && currentUser.id === id) {
+                currentUser = userObj;
+                localStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
+                showHubScreen();
+            } else {
+                renderUsersList();
+            }
+            closeUserModal();
+        }
+
+        async function deleteUser(id) {
+            if (id === currentUser.id) return showToast('Você não pode excluir seu próprio usuário.', 'warning');
+            users = users.filter(u => u.id !== id);
+            saveUsersLocal();
+            if (sbClient) await sbClient.from('app_users').delete().eq('id', id);
+            renderUsersList();
+            showToast('Usuário removido.', 'warning');
+        }
+
+        // --- SETUP MODAL ---
+        function openSetupModal() { document.getElementById('setup-modal').classList.remove('hidden'); }
+        function closeSetupModal() { document.getElementById('setup-modal').classList.add('hidden'); }
+
+        async function saveSetupConfig() {
+            const url = document.getElementById('cfg-url').value.trim();
+            const key = document.getElementById('cfg-key').value.trim();
+            routes.estoque = document.getElementById('cfg-path-estoque').value.trim() || 'estoque.html';
+            routes.pdv = document.getElementById('cfg-path-pdv').value.trim() || 'pdv.html';
+            localStorage.setItem(ROUTES_KEY, JSON.stringify(routes));
+
+            if (url && key) {
+                localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key, realtime: true }));
+                await connectSupabase(url, key);
+            }
+            if (currentUser) showHubScreen();
+            closeSetupModal();
+            showToast('Configurações salvas!', 'success');
+        }
+
+        function copyUsersSQL() {
+            const ta = document.createElement('textarea');
+            ta.value = USERS_SQL;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('SQL da tabela app_users copiado!', 'success');
+        }
+
+        window.onload = initPortal;
+    </script>
+</body>
+</html>
