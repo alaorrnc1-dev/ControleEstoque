@@ -947,6 +947,182 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             }
         }
 
+        function switchView(viewName) {
+            document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+            const target = document.getElementById(`view-${viewName}`);
+            if (target) target.classList.remove('hidden');
+
+            document.querySelectorAll('.nav-item, .nav-item-mobile').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.view === viewName);
+            });
+
+            const titles = {
+                dashboard: ['Dashboard Executivo', 'Visão geral do estoque em tempo real'],
+                products: ['Produtos', 'Cadastro, busca e filtros de estoque'],
+                movements: ['Movimentações', 'Entradas, saídas e ajustes rápidos'],
+                inventory: ['Inventário / Balanço', 'Contagem física e ajuste em lote'],
+                suppliers: ['Fornecedores & Categorias', 'Gestão de parceiros e organização'],
+                history: ['Auditoria / Logs', 'Histórico completo de movimentações'],
+                settings: ['Config & Supabase', 'Sincronização em nuvem e preferências']
+            };
+            const [t, s] = titles[viewName] || titles.dashboard;
+            document.getElementById('page-title').textContent = t;
+            document.getElementById('page-subtitle').textContent = s;
+
+            if (viewName === 'settings') populateSettingsForm();
+            if (viewName === 'dashboard') renderDashboard();
+            if (viewName === 'products') renderProducts();
+            if (viewName === 'movements') { populateMovementSelect(); renderRecentMovements(); }
+            if (viewName === 'inventory') renderInventory();
+            if (viewName === 'suppliers') renderSuppliersAndCategories();
+            if (viewName === 'history') renderHistory();
+            lucide.createIcons();
+        }
+
+        // --- SUPABASE ACTIONS ---
+        function subscribeRealtime() {
+            if (!sbClient) return;
+            if (sbChannel) {
+                sbClient.removeChannel(sbChannel);
+                sbChannel = null;
+            }
+            sbChannel = sbClient
+                .channel('stockpro-realtime')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => pullCloudToLocal(false))
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements' }, () => pullCloudToLocal(false))
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, () => pullCloudToLocal(false))
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, () => pullCloudToLocal(false))
+                .subscribe();
+        }
+
+        async function saveAndConnectSupabase() {
+            const url = document.getElementById('sb-url').value.trim();
+            const key = document.getElementById('sb-key').value.trim();
+            const realtime = document.getElementById('sb-realtime').checked;
+            if (!url || !key) return showToast('Preencha a Project URL e a Anon Key.', 'warning');
+            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key, realtime }));
+            await connectSupabaseClient(url, key, realtime);
+            showToast('Configurações do Supabase salvas!', 'success');
+        }
+
+        async function testSupabaseConnection() {
+            const url = document.getElementById('sb-url').value.trim();
+            const key = document.getElementById('sb-key').value.trim();
+            if (!url || !key) return showToast('Informe URL e Anon Key para testar.', 'warning');
+            try {
+                const testClient = window.supabase.createClient(url, key);
+                const { error } = await testClient.from('app_settings').select('id').limit(1);
+                if (error) throw error;
+                showToast('Conexão com Supabase funcionando!', 'success');
+            } catch (e) {
+                showToast('Falha no teste: ' + e.message, 'error');
+            }
+        }
+
+        function disconnectSupabase() {
+            if (sbChannel && sbClient) sbClient.removeChannel(sbChannel);
+            sbChannel = null;
+            sbClient = null;
+            localStorage.removeItem(SB_CONFIG_KEY);
+            document.getElementById('sb-url').value = '';
+            document.getElementById('sb-key').value = '';
+            document.getElementById('sb-realtime').checked = false;
+            setSyncStatus('offline');
+            showToast('Supabase desconectado. Usando modo local.', 'info');
+        }
+
+        function toggleRealtimeOption() {
+            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+            const realtime = document.getElementById('sb-realtime').checked;
+            if (cfg.url && cfg.key) {
+                cfg.realtime = realtime;
+                localStorage.setItem(SB_CONFIG_KEY, JSON.stringify(cfg));
+                if (sbClient) {
+                    if (realtime) subscribeRealtime();
+                    else if (sbChannel) { sbClient.removeChannel(sbChannel); sbChannel = null; }
+                }
+            }
+        }
+
+        async function pushLocalToCloud() {
+            if (!sbClient) return showToast('Conecte ao Supabase primeiro.', 'warning');
+            setSyncStatus('syncing');
+            try {
+                await sbClient.from('app_settings').upsert({ ...state.settings, updated_at: new Date().toISOString() });
+                if (state.suppliers.length) await sbClient.from('suppliers').upsert(state.suppliers);
+                if (state.products.length) await sbClient.from('products').upsert(state.products);
+                if (state.movements.length) await sbClient.from('stock_movements').upsert(state.movements);
+                setSyncStatus('connected');
+                showToast('Todos os dados locais foram enviados para a nuvem!', 'success');
+            } catch (e) {
+                setSyncStatus('connected');
+                showToast('Erro ao enviar: ' + e.message, 'error');
+            }
+        }
+
+        function copySupabaseSQL() {
+            const ta = document.createElement('textarea');
+            ta.value = SQL_SCHEMA;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Script SQL copiado para a área de transferência!', 'success');
+        }
+
+        // --- BARCODE SCANNER ---
+        function openScannerModal(target = 'search') {
+            scannerTarget = target;
+            document.getElementById('manual-barcode').value = '';
+            document.getElementById('scanner-modal').classList.remove('hidden');
+            try {
+                html5QrCode = new Html5Qrcode('reader');
+                html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: { width: 220, height: 120 } },
+                    (decodedText) => handleScannedCode(decodedText),
+                    () => {}
+                ).catch(() => {});
+            } catch (e) {}
+        }
+
+        function closeScannerModal() {
+            if (html5QrCode) {
+                html5QrCode.stop().catch(() => {}).finally(() => {
+                    html5QrCode = null;
+                });
+            }
+            document.getElementById('scanner-modal').classList.add('hidden');
+        }
+
+        function handleScannedCode(code) {
+            const clean = (code || '').trim();
+            if (!clean) return;
+            closeScannerModal();
+
+            if (scannerTarget === 'product') {
+                document.getElementById('prod-barcode').value = clean;
+                showToast('EAN capturado: ' + clean, 'success');
+            } else if (scannerTarget === 'movement') {
+                const found = state.products.find(p => p.barcode === clean || p.sku === clean);
+                if (found) {
+                    switchView('movements');
+                    document.getElementById('mov-product').value = found.id;
+                    document.getElementById('mov-product').onchange();
+                    showToast('Produto selecionado: ' + found.name, 'success');
+                } else {
+                    showToast('Nenhum produto com código ' + clean, 'warning');
+                }
+            } else {
+                switchView('products');
+                document.getElementById('prod-search').value = clean;
+                renderProducts();
+                showToast('Buscando: ' + clean, 'info');
+            }
+        }
+
         function updateBranding() {
             document.getElementById('sidebar-company-name').textContent = state.settings.company_name || 'StockPro ERP';
         }
