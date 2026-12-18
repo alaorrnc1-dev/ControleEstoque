@@ -345,7 +345,13 @@
                 <section id="view-movements" class="view-section hidden space-y-6">
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         <div class="bg-bgCard border border-borderSubtle rounded-2xl p-5 lg:col-span-1 h-fit">
-                            <h3 class="font-bold text-lg mb-4 flex items-center gap-2"><i data-lucide="arrow-left-right" class="w-5 h-5 text-accent"></i> Nova Movimentação</h3>
+                            <div class="flex items-center justify-between gap-2 mb-4">
+                                <h3 class="font-bold text-lg flex items-center gap-2"><i data-lucide="arrow-left-right" class="w-5 h-5 text-accent"></i> Nova Movimentação</h3>
+                                <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-accentSoft hover:opacity-90 border border-accent/40 text-accent text-xs font-semibold flex items-center gap-1.5 shrink-0 transition" title="Importar XML de NF-e">
+                                    <i data-lucide="file-code-2" class="w-4 h-4"></i> XML NF-e
+                                    <input type="file" accept=".xml,text/xml" onchange="handleNfeXmlUpload(event)" class="hidden">
+                                </label>
+                            </div>
                             <form id="movement-form" onsubmit="submitMovement(event)" class="space-y-4">
                                 <div class="grid grid-cols-3 gap-2">
                                     <label class="cursor-pointer">
@@ -689,6 +695,44 @@
                 <div class="flex gap-2">
                     <input id="manual-barcode" type="text" placeholder="Ou digite o código manualmente..." class="flex-1 bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent">
                     <button onclick="handleScannedCode(document.getElementById('manual-barcode').value)" class="px-4 py-2 rounded-xl bg-accent text-white font-semibold text-sm">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- NFE XML IMPORT MODAL -->
+    <div id="nfe-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full sm:max-w-3xl rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <div>
+                    <h3 class="font-bold text-lg flex items-center gap-2"><i data-lucide="file-check-2" class="w-5 h-5 text-emerald-400"></i> Importar NF-e (XML)</h3>
+                    <p id="nfe-modal-subtitle" class="text-xs text-gray-400 mt-0.5"></p>
+                </div>
+                <button onclick="closeNfeModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-4 flex-1">
+                <div id="nfe-supplier-box" class="bg-bgDark border border-borderSubtle rounded-xl p-3.5 text-xs space-y-1"></div>
+                <div class="bg-bgDark border border-borderSubtle rounded-xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-bgPanel border-b border-borderSubtle text-gray-400 uppercase">
+                                    <th class="py-2.5 px-3">Produto / EAN</th>
+                                    <th class="py-2.5 px-3 text-center">Status</th>
+                                    <th class="py-2.5 px-3 text-center">Qtd</th>
+                                    <th class="py-2.5 px-3 text-right">Custo Un.</th>
+                                </tr>
+                            </thead>
+                            <tbody id="nfe-items-body" class="divide-y divide-borderSubtle"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="px-5 py-4 border-t border-borderSubtle flex items-center justify-between gap-3">
+                <span id="nfe-summary-text" class="text-xs text-gray-400"></span>
+                <div class="flex gap-2">
+                    <button onclick="closeNfeModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button onclick="confirmNfeImport()" id="btn-confirm-nfe" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition">Confirmar Entrada</button>
                 </div>
             </div>
         </div>
@@ -1638,6 +1682,202 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             const h = 'Data;Tipo;Qtd;Anterior;Nova;Notas\n';
             const rows = state.movements.map(m => `${formatDate(m.created_at)};${m.type};${m.quantity};${m.previous_qty};${m.new_qty};"${m.notes || ''}"`).join('\n');
             downloadFile('\uFEFF' + h + rows, 'movimentacoes-stockpro.csv', 'text/csv;charset=utf-8;');
+        }
+
+        // --- IMPORTAÇÃO DE XML DA NF-E ---
+        let pendingNfeData = null;
+
+        function getXmlTagText(parent, tagName) {
+            if (!parent) return '';
+            const el = parent.getElementsByTagName(tagName)[0];
+            return el ? el.textContent.trim() : '';
+        }
+
+        function handleNfeXmlUpload(e) {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const parser = new DOMParser();
+                    const xml = parser.parseFromString(ev.target.result, 'application/xml');
+                    if (xml.getElementsByTagName('parsererror').length) {
+                        throw new Error('Arquivo XML inválido ou corrompido.');
+                    }
+
+                    const infNFe = xml.getElementsByTagName('infNFe')[0];
+                    if (!infNFe) {
+                        throw new Error('Este arquivo não parece ser uma NF-e válida.');
+                    }
+
+                    const nfeNum = getXmlTagText(infNFe, 'nNF') || 'S/N';
+                    const emit = infNFe.getElementsByTagName('emit')[0];
+                    const supplier = {
+                        name: getXmlTagText(emit, 'xNome') || 'Fornecedor NF-e',
+                        cnpj: getXmlTagText(emit, 'CNPJ'),
+                        phone: getXmlTagText(emit, 'fone')
+                    };
+
+                    const dets = Array.from(infNFe.getElementsByTagName('det'));
+                    const items = dets.map(det => {
+                        const prod = det.getElementsByTagName('prod')[0];
+                        const rawEan = getXmlTagText(prod, 'cEAN');
+                        const barcode = (rawEan && rawEan !== 'SEM GTIN') ? rawEan : '';
+                        const sku = getXmlTagText(prod, 'cProd');
+                        const name = getXmlTagText(prod, 'xProd');
+                        const qty = Number(getXmlTagText(prod, 'qCom')) || 0;
+                        const cost = Number(getXmlTagText(prod, 'vUnCom')) || 0;
+
+                        const existing = state.products.find(p =>
+                            (barcode && p.barcode === barcode) ||
+                            (sku && p.sku === sku)
+                        );
+
+                        return {
+                            name,
+                            sku,
+                            barcode,
+                            qty,
+                            cost,
+                            existingId: existing ? existing.id : null
+                        };
+                    }).filter(item => item.name && item.qty > 0);
+
+                    if (!items.length) {
+                        throw new Error('Nenhum item encontrado neste XML.');
+                    }
+
+                    pendingNfeData = { nfeNum, supplier, items };
+                    openNfePreviewModal();
+                } catch (err) {
+                    showToast('Erro ao ler XML: ' + err.message, 'error');
+                }
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        function openNfePreviewModal() {
+            if (!pendingNfeData) return;
+            const { nfeNum, supplier, items } = pendingNfeData;
+
+            document.getElementById('nfe-modal-subtitle').textContent = `NF-e nº ${nfeNum} • ${items.length} item(ns) encontrado(s)`;
+            document.getElementById('nfe-supplier-box').innerHTML = `
+                <p class="font-bold text-sm text-white">${supplier.name}</p>
+                <p class="text-gray-400">CNPJ: ${supplier.cnpj || 'Não informado'} ${supplier.phone ? '• Tel: ' + supplier.phone : ''}</p>
+            `;
+
+            const newCount = items.filter(i => !i.existingId).length;
+            document.getElementById('nfe-summary-text').textContent = `${items.length - newCount} existente(s) • ${newCount} novo(s)`;
+
+            document.getElementById('nfe-items-body').innerHTML = items.map(item => `
+                <tr>
+                    <td class="py-2.5 px-3">
+                        <p class="font-semibold text-white">${item.name}</p>
+                        <p class="text-[11px] text-gray-400">SKU: ${item.sku || '-'} ${item.barcode ? '• EAN: ' + item.barcode : ''}</p>
+                    </td>
+                    <td class="py-2.5 px-3 text-center">
+                        ${item.existingId
+                            ? '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold">Atualizar</span>'
+                            : '<span class="px-2 py-0.5 rounded-lg bg-blue-500/20 text-blue-400 font-bold">Novo</span>'}
+                    </td>
+                    <td class="py-2.5 px-3 text-center font-bold">+${item.qty}</td>
+                    <td class="py-2.5 px-3 text-right">${formatBRL(item.cost)}</td>
+                </tr>
+            `).join('');
+
+            document.getElementById('nfe-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeNfeModal() {
+            pendingNfeData = null;
+            document.getElementById('nfe-modal').classList.add('hidden');
+        }
+
+        async function confirmNfeImport() {
+            if (!pendingNfeData) return;
+            const btn = document.getElementById('btn-confirm-nfe');
+            btn.disabled = true;
+            btn.textContent = 'Importando...';
+
+            const { nfeNum, supplier, items } = pendingNfeData;
+            const now = new Date().toISOString();
+
+            try {
+                // Garante fornecedor cadastrado
+                let supObj = state.suppliers.find(s => s.name.toLowerCase() === supplier.name.toLowerCase());
+                if (!supObj) {
+                    supObj = {
+                        id: uuid(),
+                        name: supplier.name,
+                        contact: supplier.cnpj ? `CNPJ: ${supplier.cnpj}` : '',
+                        phone: supplier.phone || '',
+                        email: ''
+                    };
+                    state.suppliers.push(supObj);
+                    if (sbClient) await sbClient.from('suppliers').insert(supObj);
+                }
+
+                for (const item of items) {
+                    let prod = item.existingId ? state.products.find(p => p.id === item.existingId) : null;
+                    let prevQty = 0;
+
+                    if (prod) {
+                        prevQty = Number(prod.quantity) || 0;
+                        prod.quantity = Number((prevQty + item.qty).toFixed(3));
+                        if (item.cost > 0) prod.cost_price = item.cost;
+                        prod.updated_at = now;
+                        if (sbClient) {
+                            await sbClient.from('products').update({
+                                quantity: prod.quantity,
+                                cost_price: prod.cost_price,
+                                updated_at: now
+                            }).eq('id', prod.id);
+                        }
+                    } else {
+                        prod = {
+                            id: uuid(),
+                            name: item.name,
+                            sku: item.sku || 'SKU-' + Math.floor(1000 + Math.random() * 9000),
+                            barcode: item.barcode || '',
+                            category: state.categories[0] || 'Geral',
+                            supplier_id: supObj.id,
+                            quantity: item.qty,
+                            min_quantity: state.settings.low_stock_alert || 5,
+                            cost_price: item.cost,
+                            sale_price: Number((item.cost * 1.5).toFixed(2)),
+                            updated_at: now
+                        };
+                        state.products.unshift(prod);
+                        if (sbClient) await sbClient.from('products').insert(prod);
+                    }
+
+                    const mov = {
+                        id: uuid(),
+                        product_id: prod.id,
+                        type: 'in',
+                        quantity: item.qty,
+                        previous_qty: prevQty,
+                        new_qty: prod.quantity,
+                        notes: `Importação NF-e #${nfeNum} (${supplier.name})`,
+                        created_at: now
+                    };
+                    state.movements.unshift(mov);
+                    if (sbClient) await sbClient.from('stock_movements').insert(mov);
+                }
+
+                saveLocal();
+                refreshAllViews();
+                closeNfeModal();
+                showToast(`NF-e #${nfeNum} importada com sucesso! (${items.length} itens)`, 'success');
+            } catch (err) {
+                showToast('Erro ao importar NF-e: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Confirmar Entrada';
+            }
         }
 
         window.onload = initApp;
