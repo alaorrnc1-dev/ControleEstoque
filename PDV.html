@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StockPro PDV — Frente de Caixa</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- HTML5 QR Code / Barcode Scanner -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Supabase JS v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        bgDark: '#0b0f19',
+                        bgPanel: '#111827',
+                        bgCard: '#1f2937',
+                        borderSubtle: '#374151',
+                        accent: 'var(--accent-color)',
+                        accentHover: 'var(--accent-hover)',
+                        accentSoft: 'var(--accent-soft)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --accent-color: #ff5e00;
+            --accent-hover: #e05300;
+            --accent-soft: rgba(255, 94, 0, 0.15);
+        }
+        [data-theme="blue"] {
+            --accent-color: #06b6d4;
+            --accent-hover: #0891b2;
+            --accent-soft: rgba(6, 182, 212, 0.15);
+        }
+        [data-theme="emerald"] {
+            --accent-color: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.15);
+        }
+
+        body {
+            background-color: #0b0f19;
+            color: #f3f4f6;
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0f19; }
+        ::-webkit-scrollbar-thumb { background: #374151; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-color); }
+
+        #toast-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            pointer-events: none;
+        }
+        .toast {
+            pointer-events: auto;
+            animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Impressão térmica (80mm / 58mm) */
+        @media print {
+            body * { visibility: hidden !important; }
+            #receipt-print-area, #receipt-print-area * { visibility: visible !important; }
+            #receipt-print-area {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 80mm !important;
+                background: #fff !important;
+                color: #000 !important;
+                padding: 8px !important;
+                font-family: monospace !important;
+                font-size: 12px !important;
+            }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="antialiased h-screen flex flex-col overflow-hidden">
+
+    <!-- Toasts -->
+    <div id="toast-container"></div>
+
+    <!-- Header -->
+    <header class="bg-bgPanel border-b border-borderSubtle px-4 py-3 flex items-center justify-between gap-3 shrink-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0">
+                <i data-lucide="shopping-cart" class="w-5 h-5 text-white"></i>
+            </div>
+            <div class="min-w-0">
+                <h1 id="pdv-company-name" class="font-bold text-sm sm:text-base truncate leading-tight">StockPro PDV</h1>
+                <p class="text-[11px] text-gray-400 truncate">Frente de Caixa integrado ao Estoque</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+            <div id="pdv-sync-pill" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-gray-800 border border-borderSubtle text-xs font-medium text-gray-300">
+                <span id="pdv-sync-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+                <span id="pdv-sync-text" class="hidden sm:inline">Offline</span>
+            </div>
+
+            <button onclick="syncProducts(true)" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Atualizar catálogo">
+                <i data-lucide="refresh-cw" id="pdv-sync-icon" class="w-4 h-4"></i>
+            </button>
+
+            <a href="index.html" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs sm:text-sm font-medium transition" title="Ir para Controle de Estoque">
+                <i data-lucide="boxes" class="w-4 h-4 text-accent"></i>
+                <span class="hidden md:inline">Estoque</span>
+            </a>
+
+            <button onclick="openConfigModal()" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Configurar Supabase">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- Left: Catalog & Search -->
+        <main class="flex-1 flex flex-col overflow-hidden p-3 sm:p-4 gap-3 pb-24 lg:pb-4">
+            <!-- Search + Barcode -->
+            <div class="flex gap-2 shrink-0">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input id="pdv-search" type="text" placeholder="Buscar produto, SKU ou bipar código de barras..." autocomplete="off"
+                        oninput="renderCatalog()" onkeydown="handleSearchEnter(event)"
+                        class="w-full bg-bgPanel border border-borderSubtle rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+                </div>
+                <button onclick="openScannerModal()" class="px-3.5 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white font-semibold text-sm flex items-center gap-1.5 shrink-0 transition active:scale-95">
+                    <i data-lucide="scan-barcode" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Ler EAN</span>
+                </button>
+            </div>
+
+            <!-- Categories Filter Pills -->
+            <div id="pdv-categories" class="flex gap-2 overflow-x-auto pb-1 shrink-0 no-scrollbar"></div>
+
+            <!-- Products Grid -->
+            <div id="pdv-catalog" class="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3 content-start pr-1"></div>
+        </main>
+
+        <!-- Right: Cart Panel (Fixed on Desktop, Drawer on Mobile) -->
+        <aside id="cart-panel" class="hidden lg:flex flex-col w-full lg:w-96 xl:w-[420px] bg-bgPanel border-l border-borderSubtle shrink-0 h-full">
+            <div class="px-4 py-3 border-b border-borderSubtle flex items-center justify-between">
+                <h2 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="shopping-bag" class="w-5 h-5 text-accent"></i> Carrinho
+                    <span id="cart-count-badge" class="px-2 py-0.5 rounded-full bg-accentSoft text-accent text-xs font-bold">0</span>
+                </h2>
+                <div class="flex items-center gap-1">
+                    <button onclick="clearCart()" class="text-xs text-red-400 hover:bg-red-500/15 px-2.5 py-1.5 rounded-lg transition">Limpar</button>
+                    <button onclick="toggleMobileCart(false)" class="lg:hidden p-1.5 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+                </div>
+            </div>
+
+            <!-- Cart Items -->
+            <div id="cart-items" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
+
+            <!-- Cart Summary & Checkout -->
+            <div class="p-4 border-t border-borderSubtle bg-bgDark/60 space-y-3 shrink-0">
+                <div class="flex items-center justify-between gap-2 text-xs text-gray-400">
+                    <span>Desconto (R$)</span>
+                    <input id="cart-discount" type="number" step="0.01" min="0" value="0" oninput="updateCartTotals()"
+                        class="w-24 bg-bgCard border border-borderSubtle rounded-lg px-2 py-1 text-right text-sm text-white focus:outline-none focus:border-accent">
+                </div>
+                <div class="flex items-center justify-between text-sm text-gray-300">
+                    <span>Subtotal</span>
+                    <span id="cart-subtotal">R$ 0,00</span>
+                </div>
+                <div class="flex items-center justify-between text-xl font-extrabold">
+                    <span>Total</span>
+                    <span id="cart-total" class="text-accent">R$ 0,00</span>
+                </div>
+
+                <button onclick="openCheckoutModal()" id="btn-open-checkout" disabled
+                    class="w-full py-3.5 rounded-xl bg-accent hover:bg-accentHover disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm shadow-lg transition active:scale-95 flex items-center justify-center gap-2">
+                    <i data-lucide="credit-card" class="w-5 h-5"></i> Finalizar Venda (F2)
+                </button>
+            </div>
+        </aside>
+
+        <!-- Mobile Bottom Cart Bar -->
+        <div class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-bgPanel border-t border-borderSubtle px-4 py-3 flex items-center justify-between gap-3">
+            <button onclick="toggleMobileCart(true)" class="flex-1 flex items-center justify-between bg-accent hover:bg-accentHover text-white rounded-xl px-4 py-3 font-bold shadow-lg active:scale-95 transition">
+                <span class="flex items-center gap-2 text-sm">
+                    <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+                    <span id="mobile-cart-count">0 itens</span>
+                </span>
+                <span id="mobile-cart-total" class="text-base">R$ 0,00</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- CHECKOUT MODAL -->
+    <div id="checkout-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold text-lg flex items-center gap-2"><i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400"></i> Pagamento</h3>
+                <button onclick="closeCheckoutModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="bg-bgDark border border-borderSubtle rounded-2xl p-4 text-center">
+                    <p class="text-xs text-gray-400 uppercase">Total a Pagar</p>
+                    <p id="checkout-total-display" class="text-3xl font-extrabold text-accent mt-1">R$ 0,00</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-gray-400 mb-2">Forma de Pagamento</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="payMethod" value="pix" checked onchange="toggleCashInput()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border border-borderSubtle bg-bgDark peer-checked:bg-accentSoft peer-checked:border-accent peer-checked:text-accent text-sm font-semibold flex items-center justify-center gap-2">
+                                <i data-lucide="qr-code" class="w-4 h-4"></i> Pix
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="payMethod" value="dinheiro" onchange="toggleCashInput()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border border-borderSubtle bg-bgDark peer-checked:bg-accentSoft peer-checked:border-accent peer-checked:text-accent text-sm font-semibold flex items-center justify-center gap-2">
+                                <i data-lucide="banknote" class="w-4 h-4"></i> Dinheiro
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="payMethod" value="credito" onchange="toggleCashInput()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border border-borderSubtle bg-bgDark peer-checked:bg-accentSoft peer-checked:border-accent peer-checked:text-accent text-sm font-semibold flex items-center justify-center gap-2">
+                                <i data-lucide="credit-card" class="w-4 h-4"></i> Crédito
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="payMethod" value="debito" onchange="toggleCashInput()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border border-borderSubtle bg-bgDark peer-checked:bg-accentSoft peer-checked:border-accent peer-checked:text-accent text-sm font-semibold flex items-center justify-center gap-2">
+                                <i data-lucide="credit-card" class="w-4 h-4"></i> Débito
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Cash change calculator -->
+                <div id="cash-change-box" class="hidden space-y-2 bg-bgDark border border-borderSubtle rounded-xl p-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-xs text-gray-400">Valor Recebido (R$)</label>
+                        <input id="cash-received" type="number" step="0.01" min="0" oninput="calcChange()" placeholder="0,00"
+                            class="w-32 bg-bgCard border border-borderSubtle rounded-lg px-3 py-1.5 text-right text-sm font-bold focus:outline-none focus:border-accent">
+                    </div>
+                    <div class="flex items-center justify-between text-sm">
+                        <span class="text-gray-400">Troco</span>
+                        <span id="cash-change-display" class="font-bold text-emerald-400">R$ 0,00</span>
+                    </div>
+                </div>
+
+                <input id="checkout-notes" type="text" placeholder="Observação / Cliente (opcional)"
+                    class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+
+                <button onclick="finalizeSale()" id="btn-confirm-sale"
+                    class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition active:scale-95">
+                    Confirmar Venda e Baixar Estoque
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- RECEIPT MODAL -->
+    <div id="receipt-modal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-sm rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between no-print">
+                <h3 class="font-bold text-emerald-400 flex items-center gap-2"><i data-lucide="check-circle" class="w-5 h-5"></i> Venda Concluída!</h3>
+                <button onclick="closeReceiptModal()" class="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-4 overflow-y-auto flex-1">
+                <div id="receipt-print-area" class="bg-white text-black rounded-xl p-4 font-mono text-xs space-y-2 shadow-inner"></div>
+            </div>
+            <div class="p-4 border-t border-borderSubtle grid grid-cols-2 gap-2 no-print">
+                <button onclick="window.print()" class="py-2.5 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="printer" class="w-4 h-4"></i> Imprimir
+                </button>
+                <button onclick="shareReceiptWhatsApp()" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                    <i data-lucide="share-2" class="w-4 h-4"></i> WhatsApp
+                </button>
+                <button onclick="closeReceiptModal()" class="col-span-2 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white font-bold text-sm">
+                    Nova Venda
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCANNER MODAL -->
+    <div id="scanner-modal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-md rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="scan-barcode" class="w-5 h-5 text-accent"></i> Leitor de Código de Barras</h3>
+                <button onclick="closeScannerModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-4 space-y-4">
+                <div id="reader" class="w-full rounded-xl overflow-hidden bg-black min-h-[220px]"></div>
+                <div class="flex gap-2">
+                    <input id="manual-barcode" type="text" placeholder="Ou digite o EAN/SKU..." class="flex-1 bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent">
+                    <button onclick="addProductByCode(document.getElementById('manual-barcode').value)" class="px-4 py-2 rounded-xl bg-accent text-white font-semibold text-sm">Add</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SUPABASE CONFIG MODAL -->
+    <div id="config-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-md rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Conexão Supabase</h3>
+                <button onclick="closeConfigModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-3">
+                <p class="text-xs text-gray-400">As credenciais são compartilhadas automaticamente com o <b>index.html</b> (Estoque) quando hospedados no mesmo repositório.</p>
+                <input id="cfg-url" type="url" placeholder="https://seu-projeto.supabase.co" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                <input id="cfg-key" type="password" placeholder="Anon / Public Key" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                <div class="pt-2 flex justify-end gap-2">
+                    <button onclick="closeConfigModal()" class="px-4 py-2 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button onclick="saveConfig()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm">Salvar e Conectar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Mesmas chaves do index.html para compartilhar credenciais e cache no GitHub Pages
+        const SB_CONFIG_KEY = 'stockpro_supabase_cfg';
+        const STORAGE_KEY = 'stockpro_erp_cloud_v2';
+
+        let sbClient = null;
+        let sbChannel = null;
+        let html5QrCode = null;
+        let products = [];
+        let settings = { company_name: 'StockPro PDV', theme: 'orange' };
+        let selectedCategory = 'Todas';
+        let cart = [];
+        let lastReceiptText = '';
+
+        const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+        const formatBRL = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                warning: 'bg-amber-500 text-black',
+                info: 'bg-bgCard border border-borderSubtle text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `toast px-4 py-3 rounded-xl shadow-2xl text-sm font-medium ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2800);
+        }
+
+        function setSyncUI(mode) {
+            const dot = document.getElementById('pdv-sync-dot');
+            const text = document.getElementById('pdv-sync-text');
+            const icon = document.getElementById('pdv-sync-icon');
+            if (mode === 'connected') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                text.textContent = 'Online';
+                icon.classList.remove('animate-spin');
+            } else if (mode === 'syncing') {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                text.textContent = 'Sincronizando...';
+                icon.classList.add('animate-spin');
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-gray-400';
+                text.textContent = 'Local / Offline';
+                icon.classList.remove('animate-spin');
+            }
+        }
+
+        function applyTheme(theme = 'orange') {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.getElementById('pdv-company-name').textContent = (settings.company_name || 'StockPro') + ' PDV';
+        }
+
+        async function initPDV() {
+            // Carrega cache local compartilhado com index.html
+            try {
+                const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+                if (cached.products) products = cached.products;
+                if (cached.settings) { settings = cached.settings; applyTheme(settings.theme); }
+            } catch (e) {}
+
+            renderCategories();
+            renderCatalog();
+            renderCart();
+
+            // Conecta ao Supabase usando as mesmas credenciais do index.html
+            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+            if (cfg.url && cfg.key) {
+                document.getElementById('cfg-url').value = cfg.url;
+                document.getElementById('cfg-key').value = cfg.key;
+                await connectSupabase(cfg.url, cfg.key);
+            } else {
+                setSyncUI('offline');
+            }
+
+            // Atalho F2 para finalizar venda
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'F2' && cart.length > 0) {
+                    e.preventDefault();
+                    openCheckoutModal();
+                }
+            });
+
+            lucide.createIcons();
+        }
+
+        async function connectSupabase(url, key) {
+            try {
+                sbClient = window.supabase.createClient(url, key);
+                setSyncUI('syncing');
+                await syncProducts(false);
+                if (sbChannel) sbClient.removeChannel(sbChannel);
+                sbChannel = sbClient
+                    .channel('pdv-realtime')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => syncProducts(false))
+                    .subscribe();
+            } catch (err) {
+                setSyncUI('offline');
+                showToast('Erro Supabase: ' + err.message, 'error');
+            }
+        }
+
+        async function syncProducts(notify = true) {
+            if (!sbClient) {
+                if (notify) showToast('Configure o Supabase primeiro.', 'warning');
+                return;
+            }
+            setSyncUI('syncing');
+            try {
+                const [prodRes, setRes] = await Promise.all([
+                    sbClient.from('products').select('*').order('name'),
+                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle()
+                ]);
+                if (prodRes.error) throw prodRes.error;
+                if (prodRes.data) products = prodRes.data;
+                if (setRes.data) { settings = setRes.data; applyTheme(settings.theme); }
+                renderCategories();
+                renderCatalog();
+                setSyncUI('connected');
+                if (notify) showToast('Catálogo atualizado!', 'success');
+            } catch (e) {
+                setSyncUI('offline');
+                if (notify) showToast('Erro ao atualizar: ' + e.message, 'error');
+            }
+        }
+
+        // --- CATALOG ---
+        function renderCategories() {
+            const cats = ['Todas', ...new Set(products.map(p => p.category).filter(Boolean))];
+            document.getElementById('pdv-categories').innerHTML = cats.map(c => `
+                <button onclick="selectedCategory='${c.replace(/'/g, "\\'")}'; renderCategories(); renderCatalog();"
+                    class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${selectedCategory === c ? 'bg-accent border-accent text-white' : 'bg-bgPanel border-borderSubtle text-gray-300 hover:border-accent'}">
+                    ${c}
+                </button>
+            `).join('');
+        }
+
+        function renderCatalog() {
+            const q = (document.getElementById('pdv-search').value || '').toLowerCase().trim();
+            const list = products.filter(p => {
+                const matchCat = selectedCategory === 'Todas' || p.category === selectedCategory;
+                const matchQ = !q || [p.name, p.sku, p.barcode].some(v => (v || '').toLowerCase().includes(q));
+                return matchCat && matchQ;
+            });
+
+            document.getElementById('pdv-catalog').innerHTML = list.map(p => {
+                const out = Number(p.quantity) <= 0;
+                return `
+                    <button onclick="addToCart('${p.id}')" ${out ? 'disabled' : ''}
+                        class="text-left bg-bgCard border border-borderSubtle rounded-2xl p-3 flex flex-col justify-between gap-2 transition hover:border-accent active:scale-95 ${out ? 'opacity-45 cursor-not-allowed' : ''}">
+                        <div>
+                            <div class="flex items-start justify-between gap-1">
+                                <span class="text-[10px] font-semibold text-gray-400 truncate">${p.category || 'Geral'}</span>
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md ${out ? 'bg-red-500/20 text-red-400' : 'bg-emerald-500/15 text-emerald-400'}">${p.quantity} un</span>
+                            </div>
+                            <h3 class="text-sm font-semibold mt-1 line-clamp-2 leading-snug">${p.name}</h3>
+                            <p class="text-[10px] text-gray-400 mt-0.5">${p.sku || ''}</p>
+                        </div>
+                        <div class="flex items-center justify-between pt-1 border-t border-borderSubtle/60">
+                            <span class="text-base font-extrabold text-accent">${formatBRL(p.sale_price)}</span>
+                            <span class="w-7 h-7 rounded-lg bg-accentSoft text-accent flex items-center justify-center"><i data-lucide="plus" class="w-4 h-4"></i></span>
+                        </div>
+                    </button>
+                `;
+            }).join('') || `<div class="col-span-full text-center text-gray-400 py-12 text-sm">Nenhum produto encontrado.</div>`;
+            lucide.createIcons();
+        }
+
+        function handleSearchEnter(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const code = e.target.value.trim();
+                if (code) addProductByCode(code);
+            }
+        }
+
+        function addProductByCode(code) {
+            const clean = (code || '').trim();
+            if (!clean) return;
+            const found = products.find(p => p.barcode === clean || p.sku === clean);
+            if (found) {
+                addToCart(found.id);
+                document.getElementById('pdv-search').value = '';
+                renderCatalog();
+                closeScannerModal();
+            } else {
+                showToast('Produto não encontrado: ' + clean, 'warning');
+            }
+        }
+
+        // --- CART ---
+        function addToCart(productId) {
+            const prod = products.find(p => p.id === productId);
+            if (!prod || Number(prod.quantity) <= 0) return showToast('Produto sem estoque!', 'error');
+
+            const existing = cart.find(i => i.product_id === productId);
+            if (existing) {
+                if (existing.quantity + 1 > Number(prod.quantity)) return showToast('Quantidade máxima em estoque atingida!', 'warning');
+                existing.quantity += 1;
+            } else {
+                cart.push({
+                    product_id: prod.id,
+                    name: prod.name,
+                    unit_price: Number(prod.sale_price) || 0,
+                    quantity: 1,
+                    max_qty: Number(prod.quantity)
+                });
+            }
+            renderCart();
+        }
+
+        function updateCartQty(productId, delta) {
+            const item = cart.find(i => i.product_id === productId);
+            if (!item) return;
+            const next = item.quantity + delta;
+            if (next <= 0) {
+                cart = cart.filter(i => i.product_id !== productId);
+            } else if (next > item.max_qty) {
+                return showToast('Estoque insuficiente!', 'warning');
+            } else {
+                item.quantity = next;
+            }
+            renderCart();
+        }
+
+        function clearCart() {
+            cart = [];
+            document.getElementById('cart-discount').value = 0;
+            renderCart();
+        }
+
+        function getTotals() {
+            const subtotal = cart.reduce((s, i) => s + (i.unit_price * i.quantity), 0);
+            const discount = Math.min(subtotal, Math.max(0, Number(document.getElementById('cart-discount').value) || 0));
+            return { subtotal, discount, total: Math.max(0, subtotal - discount) };
+        }
+
+        function updateCartTotals() {
+            const { subtotal, total } = getTotals();
+            const count = cart.reduce((s, i) => s + i.quantity, 0);
+            document.getElementById('cart-subtotal').textContent = formatBRL(subtotal);
+            document.getElementById('cart-total').textContent = formatBRL(total);
+            document.getElementById('cart-count-badge').textContent = count;
+            document.getElementById('mobile-cart-count').textContent = `${count} ${count === 1 ? 'item' : 'itens'}`;
+            document.getElementById('mobile-cart-total').textContent = formatBRL(total);
+            document.getElementById('btn-open-checkout').disabled = cart.length === 0;
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items');
+            if (!cart.length) {
+                container.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-gray-500 py-10 gap-2"><i data-lucide="shopping-cart" class="w-10 h-10 opacity-40"></i><p class="text-sm">Carrinho vazio</p></div>`;
+            } else {
+                container.innerHTML = cart.map(item => `
+                    <div class="bg-bgDark border border-borderSubtle rounded-xl p-3 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm font-semibold truncate">${item.name}</p>
+                            <p class="text-xs text-gray-400">${formatBRL(item.unit_price)} × ${item.quantity} = <b class="text-white">${formatBRL(item.unit_price * item.quantity)}</b></p>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="updateCartQty('${item.product_id}', -1)" class="w-7 h-7 rounded-lg bg-bgCard border border-borderSubtle hover:border-red-400 flex items-center justify-center font-bold">-</button>
+                            <span class="w-7 text-center text-xs font-bold">${item.quantity}</span>
+                            <button onclick="updateCartQty('${item.product_id}', 1)" class="w-7 h-7 rounded-lg bg-bgCard border border-borderSubtle hover:border-accent flex items-center justify-center font-bold">+</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            updateCartTotals();
+            lucide.createIcons();
+        }
+
+        function toggleMobileCart(show) {
+            const panel = document.getElementById('cart-panel');
+            if (show) {
+                panel.classList.remove('hidden');
+                panel.classList.add('flex', 'fixed', 'inset-0', 'z-40');
+            } else {
+                panel.classList.add('hidden');
+                panel.classList.remove('flex', 'fixed', 'inset-0', 'z-40');
+            }
+        }
+
+        // --- CHECKOUT & SUPABASE SALE ---
+        function openCheckoutModal() {
+            const { total } = getTotals();
+            document.getElementById('checkout-total-display').textContent = formatBRL(total);
+            document.getElementById('cash-received').value = '';
+            document.getElementById('checkout-notes').value = '';
+            toggleCashInput();
+            document.getElementById('checkout-modal').classList.remove('hidden');
+        }
+        function closeCheckoutModal() { document.getElementById('checkout-modal').classList.add('hidden'); }
+
+        function toggleCashInput() {
+            const method = document.querySelector('input[name="payMethod"]:checked').value;
+            document.getElementById('cash-change-box').classList.toggle('hidden', method !== 'dinheiro');
+            calcChange();
+        }
+
+        function calcChange() {
+            const { total } = getTotals();
+            const rec = Number(document.getElementById('cash-received').value) || 0;
+            const change = Math.max(0, rec - total);
+            document.getElementById('cash-change-display').textContent = formatBRL(change);
+        }
+
+        async function finalizeSale() {
+            if (!cart.length) return;
+            const btn = document.getElementById('btn-confirm-sale');
+            btn.disabled = true;
+            btn.textContent = 'Processando...';
+
+            const { subtotal, discount, total } = getTotals();
+            const payMethod = document.querySelector('input[name="payMethod"]:checked').value;
+            const notes = document.getElementById('checkout-notes').value.trim();
+            const saleId = uuid();
+            const shortId = saleId.slice(0, 6).toUpperCase();
+            const now = new Date().toISOString();
+
+            try {
+                // 1. Grava venda em sales / sale_items se as tabelas existirem no Supabase
+                if (sbClient) {
+                    const { error: saleErr } = await sbClient.from('sales').insert({
+                        id: saleId,
+                        total,
+                        discount,
+                        payment_method: payMethod,
+                        notes,
+                        created_at: now
+                    });
+                    if (!saleErr) {
+                        const saleItems = cart.map(i => ({
+                            sale_id: saleId,
+                            product_id: i.product_id,
+                            product_name: i.name,
+                            quantity: i.quantity,
+                            unit_price: i.unit_price,
+                            subtotal: i.unit_price * i.quantity
+                        }));
+                        await sbClient.from('sale_items').insert(saleItems);
+                    }
+                }
+
+                // 2. Baixa estoque em products e registra saída em stock_movements
+                for (const item of cart) {
+                    const prod = products.find(p => p.id === item.product_id);
+                    if (!prod) continue;
+                    const prev = Number(prod.quantity);
+                    const next = Math.max(0, Number((prev - item.quantity).toFixed(3)));
+                    prod.quantity = next;
+                    prod.updated_at = now;
+
+                    const mov = {
+                        id: uuid(),
+                        product_id: prod.id,
+                        type: 'out',
+                        quantity: item.quantity,
+                        previous_qty: prev,
+                        new_qty: next,
+                        notes: `Venda PDV #${shortId} (${payMethod.toUpperCase()})${notes ? ' - ' + notes : ''}`,
+                        created_at: now
+                    };
+
+                    if (sbClient) {
+                        await Promise.all([
+                            sbClient.from('products').update({ quantity: next, updated_at: now }).eq('id', prod.id),
+                            sbClient.from('stock_movements').insert(mov)
+                        ]);
+                    }
+                }
+
+                // Gera comprovante
+                buildReceipt(shortId, cart, subtotal, discount, total, payMethod, notes, now);
+
+                // Limpa carrinho e atualiza catálogo
+                clearCart();
+                closeCheckoutModal();
+                toggleMobileCart(false);
+                renderCatalog();
+                document.getElementById('receipt-modal').classList.remove('hidden');
+                showToast('Venda registrada e estoque atualizado!', 'success');
+            } catch (err) {
+                showToast('Erro ao finalizar venda: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Confirmar Venda e Baixar Estoque';
+            }
+        }
+
+        function buildReceipt(shortId, items, subtotal, discount, total, payMethod, notes, iso) {
+            const dt = new Date(iso).toLocaleString('pt-BR');
+            const company = settings.company_name || 'StockPro PDV';
+            const lines = items.map(i => `
+                <div class="flex justify-between gap-2">
+                    <span class="truncate">${i.quantity}x ${i.name}</span>
+                    <span class="shrink-0">${formatBRL(i.unit_price * i.quantity)}</span>
+                </div>
+            `).join('');
+
+            document.getElementById('receipt-print-area').innerHTML = `
+                <div class="text-center border-b border-dashed border-gray-400 pb-2">
+                    <p class="font-bold text-sm">${company}</p>
+                    <p>COMPROVANTE NÃO FISCAL</p>
+                    <p>Venda #${shortId} • ${dt}</p>
+                </div>
+                <div class="py-2 space-y-1 border-b border-dashed border-gray-400">${lines}</div>
+                <div class="pt-1 space-y-0.5">
+                    <div class="flex justify-between"><span>Subtotal:</span><span>${formatBRL(subtotal)}</span></div>
+                    ${discount > 0 ? `<div class="flex justify-between"><span>Desconto:</span><span>-${formatBRL(discount)}</span></div>` : ''}
+                    <div class="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>${formatBRL(total)}</span></div>
+                    <div class="flex justify-between"><span>Pagamento:</span><span class="uppercase">${payMethod}</span></div>
+                    ${notes ? `<p class="pt-1">Obs: ${notes}</p>` : ''}
+                </div>
+                <p class="text-center pt-2 text-[10px]">Obrigado pela preferência!</p>
+            `;
+
+            lastReceiptText = `*${company}*\nVenda #${shortId} (${dt})\n` +
+                items.map(i => `${i.quantity}x ${i.name}: ${formatBRL(i.unit_price * i.quantity)}`).join('\n') +
+                `\n*Total: ${formatBRL(total)}* (${payMethod.toUpperCase()})`;
+        }
+
+        function closeReceiptModal() { document.getElementById('receipt-modal').classList.add('hidden'); }
+        function shareReceiptWhatsApp() {
+            window.open('https://wa.me/?text=' + encodeURIComponent(lastReceiptText), '_blank');
+        }
+
+        // --- SCANNER ---
+        function openScannerModal() {
+            document.getElementById('manual-barcode').value = '';
+            document.getElementById('scanner-modal').classList.remove('hidden');
+            try {
+                html5QrCode = new Html5Qrcode('reader');
+                html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: { width: 220, height: 120 } },
+                    (txt) => addProductByCode(txt),
+                    () => {}
+                ).catch(() => {});
+            } catch (e) {}
+        }
+        function closeScannerModal() {
+            if (html5QrCode) {
+                html5QrCode.stop().catch(() => {}).finally(() => { html5QrCode = null; });
+            }
+            document.getElementById('scanner-modal').classList.add('hidden');
+        }
+
+        // --- CONFIG ---
+        function openConfigModal() { document.getElementById('config-modal').classList.remove('hidden'); }
+        function closeConfigModal() { document.getElementById('config-modal').classList.add('hidden'); }
+        async function saveConfig() {
+            const url = document.getElementById('cfg-url').value.trim();
+            const key = document.getElementById('cfg-key').value.trim();
+            if (!url || !key) return showToast('Preencha URL e Anon Key.', 'warning');
+            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key, realtime: true }));
+            closeConfigModal();
+            await connectSupabase(url, key);
+            showToast('Supabase conectado!', 'success');
+        }
+
+        window.onload = initPDV;
+    </script>
+</body>
+</html>
