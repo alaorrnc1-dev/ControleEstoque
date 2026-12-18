@@ -860,13 +860,21 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             // Auto-connect and fetch latest data from Supabase on every load/refresh
             const sbCfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
             if (sbCfg.url && sbCfg.key) {
+                const useRealtime = sbCfg.realtime !== false; // Ativado por padrão
                 document.getElementById('sb-url').value = sbCfg.url;
                 document.getElementById('sb-key').value = sbCfg.key;
-                document.getElementById('sb-realtime').checked = !!sbCfg.realtime;
-                await connectSupabaseClient(sbCfg.url, sbCfg.key, !!sbCfg.realtime);
+                document.getElementById('sb-realtime').checked = useRealtime;
+                await connectSupabaseClient(sbCfg.url, sbCfg.key, useRealtime);
             }
             lucide.createIcons();
         }
+
+        // Auto-sync periódico em segundo plano (fallback caso Realtime não esteja ativo no Supabase)
+        setInterval(() => {
+            if (document.visibilityState === 'visible' && sbClient && !isPulling) {
+                pullCloudToLocal(false);
+            }
+        }, 15000);
 
         // Auto-sync when user returns to the tab/app on smartphone, tablet, or desktop
         document.addEventListener('visibilitychange', () => {
