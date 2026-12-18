@@ -190,6 +190,11 @@
                         <span id="sync-text" class="hidden sm:inline">Local / Offline</span>
                     </button>
 
+                    <!-- Manual Refresh Button -->
+                    <button onclick="pullCloudToLocal(true)" id="btn-manual-sync" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition active:scale-95" title="Atualizar dados da nuvem">
+                        <i data-lucide="refresh-cw" id="icon-manual-sync" class="w-4 h-4"></i>
+                    </button>
+
                     <button onclick="openScannerModal('search')" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-sm font-medium transition active:scale-95" title="Ler Código de Barras">
                         <i data-lucide="scan-barcode" class="w-4 h-4 text-accent"></i>
                         <span class="hidden md:inline">Scanner</span>
@@ -783,222 +788,68 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             updateBranding();
             refreshAllViews();
 
-            // Auto-connect Supabase if configured
+            // Auto-connect and fetch latest data from Supabase on every load/refresh
             const sbCfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
             if (sbCfg.url && sbCfg.key) {
                 document.getElementById('sb-url').value = sbCfg.url;
                 document.getElementById('sb-key').value = sbCfg.key;
                 document.getElementById('sb-realtime').checked = !!sbCfg.realtime;
-                connectSupabaseClient(sbCfg.url, sbCfg.key, !!sbCfg.realtime);
+                await connectSupabaseClient(sbCfg.url, sbCfg.key, !!sbCfg.realtime);
             }
             lucide.createIcons();
         }
 
-        function saveLocal() {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        }
-
-        function loadDemoData() {
-            const s1 = uuid(), s2 = uuid();
-            const p1 = uuid(), p2 = uuid(), p3 = uuid(), p4 = uuid();
-            state.suppliers = [
-                { id: s1, name: 'TechDistribuidora Ltda', contact: 'Carlos Silva', phone: '(31) 99999-1111', email: 'vendas@techdist.com' },
-                { id: s2, name: 'Atacado Geral Brasil', contact: 'Mariana Souza', phone: '(11) 98888-2222', email: 'contato@atacadogeral.com' }
-            ];
-            state.products = [
-                { id: p1, sku: 'EL-1001', barcode: '7891000100011', name: 'Mouse Sem Fio Logitech M170', category: 'Eletrônicos', supplier_id: s1, cost_price: 42.5, sale_price: 89.9, quantity: 38, min_quantity: 10 },
-                { id: p2, sku: 'EL-1002', barcode: '7891000100028', name: 'Teclado Mecânico RGB', category: 'Eletrônicos', supplier_id: s1, cost_price: 135, sale_price: 269.9, quantity: 4, min_quantity: 8 },
-                { id: p3, sku: 'FR-2001', barcode: '7891000200018', name: 'Parafusadeira 12V Bateria', category: 'Ferramentas', supplier_id: s2, cost_price: 180, sale_price: 329, quantity: 14, min_quantity: 5 },
-                { id: p4, sku: 'ES-3001', barcode: '7891000300015', name: 'Papel Sulfite A4 500fls', category: 'Escritório', supplier_id: s2, cost_price: 22, sale_price: 38.5, quantity: 0, min_quantity: 10 }
-            ];
-            state.movements = [
-                { id: uuid(), product_id: p1, type: 'in', quantity: 20, previous_qty: 18, new_qty: 38, notes: 'Reposição NF-1042', created_at: new Date().toISOString() },
-                { id: uuid(), product_id: p2, type: 'out', quantity: 3, previous_qty: 7, new_qty: 4, notes: 'Venda balcão', created_at: new Date().toISOString() }
-            ];
-            saveLocal();
-        }
-
+        // Auto-sync when user returns to the tab/app on smartphone, tablet, or desktop
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && sbClient) {
+                pullCloudToLocal(false);
+            }
+        });
+        window.addEventListener('focus', () => {
+            if (sbClient) {
+                pullCloudToLocal(false);
+            }
+        });
         // --- SUPABASE ---
+        let lastSyncTime = null;
+        let isPulling = false;
+
         function setSyncStatus(mode) {
             const dot = document.getElementById('sync-dot');
             const text = document.getElementById('sync-text');
             const badge = document.getElementById('sb-badge');
+            const icon = document.getElementById('icon-manual-sync');
             if (mode === 'connected') {
                 dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-                text.textContent = 'Nuvem Conectada';
+                text.textContent = lastSyncTime ? `Nuvem Conectada • ${lastSyncTime}` : 'Nuvem Conectada';
                 badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400';
                 badge.textContent = 'Conectado';
+                if (icon) icon.classList.remove('animate-spin');
             } else if (mode === 'syncing') {
                 dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
                 text.textContent = 'Sincronizando...';
                 badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-400';
                 badge.textContent = 'Sincronizando...';
+                if (icon) icon.classList.add('animate-spin');
             } else {
                 dot.className = 'w-2 h-2 rounded-full bg-gray-400';
                 text.textContent = 'Local / Offline';
                 badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-700 text-gray-300';
                 badge.textContent = 'Desconectado';
+                if (icon) icon.classList.remove('animate-spin');
             }
         }
 
-        function connectSupabaseClient(url, key, enableRealtime = false) {
+        async function connectSupabaseClient(url, key, enableRealtime = false) {
             try {
                 sbClient = window.supabase.createClient(url, key);
-                setSyncStatus('connected');
+                setSyncStatus('syncing');
                 if (enableRealtime) subscribeRealtime();
-                pullCloudToLocal(false);
+                await pullCloudToLocal(false);
             } catch (err) {
                 sbClient = null;
                 setSyncStatus('offline');
                 showToast('Erro ao inicializar Supabase: ' + err.message, 'error');
-            }
-        }
-
-        function saveAndConnectSupabase() {
-            const url = document.getElementById('sb-url').value.trim();
-            const key = document.getElementById('sb-key').value.trim();
-            const realtime = document.getElementById('sb-realtime').checked;
-            if (!url || !key) return showToast('Informe Project URL e Anon Key.', 'warning');
-            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key, realtime }));
-            connectSupabaseClient(url, key, realtime);
-            showToast('Supabase configurado e conectado!', 'success');
-        }
-
-        async function testSupabaseConnection() {
-            if (!sbClient) return showToast('Conecte o Supabase primeiro.', 'warning');
-            setSyncStatus('syncing');
-            const { error } = await sbClient.from('app_settings').select('id').limit(1);
-            if (error) {
-                setSyncStatus('offline');
-                showToast('Falha no teste: ' + error.message, 'error');
-            } else {
-                setSyncStatus('connected');
-                showToast('Conexão com o Supabase funcionando!', 'success');
-            }
-        }
-
-        function disconnectSupabase() {
-            if (sbChannel && sbClient) sbClient.removeChannel(sbChannel);
-            sbClient = null;
-            localStorage.removeItem(SB_CONFIG_KEY);
-            document.getElementById('sb-url').value = '';
-            document.getElementById('sb-key').value = '';
-            setSyncStatus('offline');
-            showToast('Desconectado do Supabase. Usando modo local.', 'info');
-        }
-
-        function toggleRealtimeOption() {
-            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
-            cfg.realtime = document.getElementById('sb-realtime').checked;
-            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify(cfg));
-            if (sbClient) {
-                if (cfg.realtime) subscribeRealtime();
-                else if (sbChannel) sbClient.removeChannel(sbChannel);
-            }
-        }
-
-        function subscribeRealtime() {
-            if (!sbClient) return;
-            if (sbChannel) sbClient.removeChannel(sbChannel);
-            sbChannel = sbClient.channel('stockpro-sync')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => pullCloudToLocal(false))
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements' }, () => pullCloudToLocal(false))
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'suppliers' }, () => pullCloudToLocal(false))
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, () => pullCloudToLocal(false))
-                .subscribe();
-        }
-
-        async function pushLocalToCloud() {
-            if (!sbClient) return showToast('Supabase não conectado.', 'warning');
-            setSyncStatus('syncing');
-            try {
-                await sbClient.from('app_settings').upsert(state.settings);
-                if (state.suppliers.length) await sbClient.from('suppliers').upsert(state.suppliers);
-                if (state.products.length) await sbClient.from('products').upsert(state.products);
-                if (state.movements.length) await sbClient.from('stock_movements').upsert(state.movements);
-                setSyncStatus('connected');
-                showToast('Todos os dados locais foram enviados para a nuvem!', 'success');
-            } catch (e) {
-                setSyncStatus('connected');
-                showToast('Erro ao enviar: ' + e.message, 'error');
-            }
-        }
-
-        async function pullCloudToLocal(notify = true) {
-            if (!sbClient) return notify && showToast('Supabase não conectado.', 'warning');
-            setSyncStatus('syncing');
-            try {
-                const [setRes, supRes, prodRes, movRes] = await Promise.all([
-                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle(),
-                    sbClient.from('suppliers').select('*').order('name'),
-                    sbClient.from('products').select('*').order('name'),
-                    sbClient.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(200)
-                ]);
-                if (setRes.data) {
-                    state.settings = setRes.data;
-                    applyTheme(state.settings.theme || 'orange', false);
-                    updateBranding();
-                }
-                if (supRes.data) state.suppliers = supRes.data;
-                if (prodRes.data) state.products = prodRes.data;
-                if (movRes.data) state.movements = movRes.data;
-                saveLocal();
-                refreshAllViews();
-                setSyncStatus('connected');
-                if (notify) showToast('Dados sincronizados da nuvem!', 'success');
-            } catch (e) {
-                setSyncStatus('offline');
-                if (notify) showToast('Erro ao baixar: ' + e.message, 'error');
-            }
-        }
-
-        function copySupabaseSQL() {
-            const ta = document.createElement('textarea');
-            ta.value = SQL_SCHEMA;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-            showToast('Script SQL copiado para a área de transferência!', 'success');
-        }
-
-        // --- UI HELPERS ---
-        function switchView(viewId) {
-            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
-            document.getElementById(`view-${viewId}`).classList.remove('hidden');
-            document.querySelectorAll('.nav-item, .nav-item-mobile').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.view === viewId);
-            });
-            const titles = {
-                dashboard: ['Dashboard Executivo', 'Visão geral do estoque em tempo real'],
-                products: ['Produtos', 'Catálogo completo, preços e margens'],
-                movements: ['Movimentações', 'Entradas, saídas e ajustes rápidos'],
-                inventory: ['Inventário / Balanço', 'Contagem física e ajuste de divergências'],
-                suppliers: ['Fornecedores & Categorias', 'Gerencie parceiros e categorias'],
-                history: ['Auditoria / Logs', 'Histórico completo de movimentações'],
-                settings: ['Config & Supabase', 'Nuvem, temas, SQL e backups']
-            };
-            document.getElementById('page-title').textContent = titles[viewId][0];
-            document.getElementById('page-subtitle').textContent = titles[viewId][1];
-            if (viewId === 'dashboard') renderDashboard();
-            if (viewId === 'inventory') renderInventory();
-            if (viewId === 'movements') populateMovementSelect();
-            if (viewId === 'settings') populateSettingsForm();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            lucide.createIcons();
-        }
-
-        async function applyTheme(theme, persist = true) {
-            document.documentElement.setAttribute('data-theme', theme);
-            state.settings.theme = theme;
-            document.querySelectorAll('[data-theme-btn]').forEach(btn => {
-                btn.classList.toggle('ring-white', btn.dataset.themeBtn === theme);
-            });
-            if (persist) {
-                saveLocal();
-                if (sbClient) sbClient.from('app_settings').upsert({ ...state.settings, updated_at: new Date().toISOString() });
-                renderDashboard();
-                showToast('Tema atualizado!', 'success');
             }
         }
 
@@ -1424,41 +1275,41 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
                         <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-lg text-xs font-bold uppercase ${badge}">${m.type}</span></td>
                         <td class="py-3 px-4 font-medium">${getName(m.product_id)}</td>
                         <td class="py-3 px-4 text-center text-xs font-bold">${m.previous_qty} → ${m.new_qty}</td>
-                        <td class="py-3 px-4 text-xs text-gray-400">${m.notes || '-'}</td>
-                    </tr>
-                `;
-            }).join('') || `<tr><td colspan="5" class="py-6 text-center text-gray-400">Nenhum log encontrado.</td></tr>`;
-        }
-
-        // --- SCANNER ---
-        function openScannerModal(target) {
-            scannerTarget = target;
-            document.getElementById('scanner-modal').classList.remove('hidden');
-            document.getElementById('manual-barcode').value = '';
+        async function pullCloudToLocal(notify = true) {
+            if (!sbClient) return notify && showToast('Supabase não conectado.', 'warning');
+            if (isPulling) return;
+            isPulling = true;
+            setSyncStatus('syncing');
             try {
-                html5QrCode = new Html5Qrcode("reader");
-                html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 150 } }, handleScannedCode, () => {}).catch(() => {});
-            } catch {}
-        }
-        function closeScannerModal() {
-            document.getElementById('scanner-modal').classList.add('hidden');
-            if (html5QrCode) html5QrCode.stop().catch(() => {}).finally(() => { html5QrCode = null; });
-        }
-        function handleScannedCode(code) {
-            code = (code || '').trim();
-            if (!code) return;
-            closeScannerModal();
-            if (scannerTarget === 'product') {
-                document.getElementById('prod-barcode').value = code;
-                showToast('EAN preenchido!', 'success');
-            } else if (scannerTarget === 'movement') {
-                const found = state.products.find(p => p.barcode === code || p.sku === code);
-                if (found) { document.getElementById('mov-product').value = found.id; document.getElementById('mov-product').onchange(); showToast(`Selecionado: ${found.name}`, 'success'); }
-                else showToast('Produto não encontrado.', 'error');
-            } else {
-                switchView('products');
-                document.getElementById('prod-search').value = code;
-                renderProducts();
+                const [setRes, supRes, prodRes, movRes] = await Promise.all([
+                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle(),
+                    sbClient.from('suppliers').select('*').order('name'),
+                    sbClient.from('products').select('*').order('name'),
+                    sbClient.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(200)
+                ]);
+                const firstErr = setRes.error || supRes.error || prodRes.error || movRes.error;
+                if (firstErr) throw firstErr;
+
+                if (setRes.data) {
+                    state.settings = setRes.data;
+                    applyTheme(state.settings.theme || 'orange', false);
+                    updateBranding();
+                }
+                if (supRes.data) state.suppliers = supRes.data;
+                if (prodRes.data) state.products = prodRes.data;
+                if (movRes.data) state.movements = movRes.data;
+                saveLocal();
+                refreshAllViews();
+
+                const now = new Date();
+                lastSyncTime = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                setSyncStatus('connected');
+                if (notify) showToast('Dados sincronizados da nuvem!', 'success');
+            } catch (e) {
+                setSyncStatus('offline');
+                showToast('Usando cache local (erro na nuvem: ' + e.message + ')', 'warning');
+            } finally {
+                isPulling = false;
             }
         }
 
