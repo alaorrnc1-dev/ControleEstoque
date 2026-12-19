@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StockPro Fidelidade — Clientes, Descontos & Cupom</title>
+    <script>
+        // Proteção de Rota: exige sessão ativa no Portal (ou modo preview em blob:)
+        window.__ACCESS_GRANTED__ = false;
+        (function () {
+            function blockAccess() {
+                if (window.location.protocol === 'blob:') {
+                    window.addEventListener('DOMContentLoaded', () => {
+                        document.body.innerHTML = `
+                            <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0f19;color:#f3f4f6;font-family:Inter,sans-serif;padding:24px;text-align:center;">
+                                <div style="max-width:400px;background:#111827;border:1px solid #374151;border-radius:20px;padding:28px;">
+                                    <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;">Acesso Restrito (Fidelidade)</h2>
+                                    <p style="font-size:13px;color:#9ca3af;margin-bottom:16px;">Nenhuma sessão ativa encontrada. Faça login primeiro no <b>Portal</b> ou entre em modo preview.</p>
+                                    <button onclick="localStorage.setItem('stockpro_active_session', JSON.stringify({id:'demo-admin',name:'Administrador',username:'admin',role:'admin',can_estoque:true,can_pdv:true}));location.reload();" style="background:#ff5e00;color:#fff;border:none;border-radius:12px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;">Entrar em Modo Preview</button>
+                                </div>
+                            </div>`;
+                    });
+                } else {
+                    window.location.replace('./index.html');
+                }
+            }
+            try {
+                const session = JSON.parse(localStorage.getItem('stockpro_active_session') || 'null');
+                if (!session || !session.id) {
+                    blockAccess();
+                } else {
+                    window.__ACCESS_GRANTED__ = true;
+                }
+            } catch (e) {
+                blockAccess();
+            }
+        })();
+    </script>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Supabase JS v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        bgDark: '#0b0f19',
+                        bgPanel: '#111827',
+                        bgCard: '#1f2937',
+                        borderSubtle: '#374151',
+                        accent: 'var(--accent-color)',
+                        accentHover: 'var(--accent-hover)',
+                        accentSoft: 'var(--accent-soft)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --accent-color: #ff5e00;
+            --accent-hover: #e05300;
+            --accent-soft: rgba(255, 94, 0, 0.15);
+        }
+        [data-theme="blue"] {
+            --accent-color: #06b6d4;
+            --accent-hover: #0891b2;
+            --accent-soft: rgba(6, 182, 212, 0.15);
+        }
+        [data-theme="emerald"] {
+            --accent-color: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.15);
+        }
+
+        body {
+            background-color: #0b0f19;
+            color: #f3f4f6;
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0f19; }
+        ::-webkit-scrollbar-thumb { background: #374151; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-color); }
+
+        #toast-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            pointer-events: none;
+        }
+        .toast {
+            pointer-events: auto;
+            animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Impressão térmica do bloco de identificação no cupom */
+        @media print {
+            body * { visibility: hidden !important; }
+            #coupon-print-area, #coupon-print-area * { visibility: visible !important; }
+            #coupon-print-area {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 80mm !important;
+                background: #fff !important;
+                color: #000 !important;
+                padding: 8px !important;
+                font-family: monospace !important;
+                font-size: 12px !important;
+            }
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Toasts -->
+    <div id="toast-container"></div>
+
+    <!-- Header -->
+    <header class="bg-bgPanel border-b border-borderSubtle px-4 lg:px-8 py-3 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="flex items-center gap-3 min-w-0">
+            <div id="brand-logo" class="w-10 h-10 rounded-xl bg-accent flex items-center justify-center shadow-lg shrink-0 overflow-hidden border border-borderSubtle/60">
+                <i data-lucide="award" class="w-5 h-5 text-white"></i>
+            </div>
+            <div class="min-w-0">
+                <h1 id="company-name" class="font-bold text-sm sm:text-base truncate leading-tight">StockPro Fidelidade</h1>
+                <p class="text-[11px] text-gray-400 truncate">Descontos, Pontos & Identificação no Cupom</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+            <button onclick="syncCloud(true)" id="btn-sync" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs font-semibold text-gray-300 transition">
+                <i data-lucide="refresh-cw" id="icon-sync" class="w-4 h-4 text-accent"></i>
+                <span class="hidden sm:inline" id="sync-label">Sincronizar</span>
+            </button>
+            <a href="estoque.html" class="px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs font-semibold hidden md:flex items-center gap-1.5">
+                <i data-lucide="boxes" class="w-4 h-4 text-accent"></i> Estoque
+            </a>
+            <a href="pdv.html" class="px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs font-semibold hidden md:flex items-center gap-1.5">
+                <i data-lucide="shopping-cart" class="w-4 h-4 text-blue-400"></i> PDV
+            </a>
+            <a href="index.html" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Voltar ao Portal">
+                <i data-lucide="layout-grid" class="w-4 h-4"></i>
+            </a>
+            <button onclick="openConfigModal()" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Configurar Supabase">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-8 space-y-6">
+
+        <!-- KPIs -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4">
+                <p class="text-xs text-gray-400">Clientes Cadastrados</p>
+                <p id="kpi-customers" class="text-2xl sm:text-3xl font-extrabold mt-1">0</p>
+                <p class="text-[11px] text-emerald-400 mt-1">Base ativa de fidelidade</p>
+            </div>
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4">
+                <p class="text-xs text-gray-400">Pontos em Circulação</p>
+                <p id="kpi-points" class="text-2xl sm:text-3xl font-extrabold text-accent mt-1">0</p>
+                <p class="text-[11px] text-gray-400 mt-1">Disponíveis p/ resgate</p>
+            </div>
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4">
+                <p class="text-xs text-gray-400">Cashback Acumulado</p>
+                <p id="kpi-cashback" class="text-xl sm:text-2xl font-extrabold text-emerald-400 mt-1">R$ 0,00</p>
+                <p class="text-[11px] text-gray-400 mt-1">Saldo de clientes</p>
+            </div>
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4">
+                <p class="text-xs text-gray-400">Campanhas Ativas</p>
+                <p id="kpi-campaigns" class="text-2xl sm:text-3xl font-extrabold text-blue-400 mt-1">0</p>
+                <p class="text-[11px] text-gray-400 mt-1">Cupons e descontos</p>
+            </div>
+        </section>
+
+        <!-- Tabs Navigation -->
+        <div class="flex gap-2 overflow-x-auto pb-1">
+            <button onclick="switchTab('coupon')" data-tab="coupon" class="tab-btn px-4 py-2.5 rounded-xl bg-accent text-white text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-2">
+                <i data-lucide="receipt" class="w-4 h-4"></i> Cupom & Desconto
+            </button>
+            <button onclick="switchTab('customers')" data-tab="customers" class="tab-btn px-4 py-2.5 rounded-xl bg-bgCard border border-borderSubtle text-gray-300 text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2">
+                <i data-lucide="users" class="w-4 h-4"></i> Clientes
+            </button>
+            <button onclick="switchTab('campaigns')" data-tab="campaigns" class="tab-btn px-4 py-2.5 rounded-xl bg-bgCard border border-borderSubtle text-gray-300 text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2">
+                <i data-lucide="ticket-percent" class="w-4 h-4"></i> Campanhas & Regras
+            </button>
+            <button onclick="switchTab('transactions')" data-tab="transactions" class="tab-btn px-4 py-2.5 rounded-xl bg-bgCard border border-borderSubtle text-gray-300 text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2">
+                <i data-lucide="history" class="w-4 h-4"></i> Extrato de Pontos
+            </button>
+        </div>
+
+        <!-- TAB 1: CUPOM & DESCONTO (IDENTIFICAÇÃO NO CUPOM FISCAL) -->
+        <section id="tab-coupon" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 bg-bgCard border border-borderSubtle rounded-2xl p-5 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-bold text-lg flex items-center gap-2">
+                        <i data-lucide="badge-check" class="w-5 h-5 text-accent"></i> Identificar Cliente & Calcular Desconto
+                    </h2>
+                    <button onclick="openCustomerModal()" class="text-xs text-accent hover:underline font-semibold">+ Novo Cliente</button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs text-gray-400 mb-1">Buscar Cliente (Nome, CPF/CNPJ ou Telefone)</label>
+                        <div class="flex gap-2">
+                            <input id="coupon-lookup" type="text" placeholder="Digite CPF, telefone ou nome..." oninput="lookupCustomer()"
+                                class="flex-1 bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent">
+                            <select id="coupon-customer-select" onchange="selectCustomerById(this.value)"
+                                class="bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent max-w-[220px]">
+                                <option value="">Selecione...</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Valor da Compra (R$)</label>
+                        <input id="coupon-sale-total" type="number" step="0.01" min="0" value="150.00" oninput="recalcCoupon()"
+                            class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:border-accent">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Cupom / Campanha Promocional</label>
+                        <select id="coupon-campaign" onchange="recalcCoupon()"
+                            class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent">
+                            <option value="">Sem cupom promocional</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Resgatar Pontos (1 pt = R$ <span id="rule-pt-val">0,05</span>)</label>
+                        <input id="coupon-redeem-points" type="number" min="0" step="1" value="0" oninput="recalcCoupon()"
+                            class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Usar Cashback (R$)</label>
+                        <input id="coupon-redeem-cashback" type="number" min="0" step="0.01" value="0" oninput="recalcCoupon()"
+                            class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs text-gray-400 mb-1">Número do Cupom / NFC-e / Pedido (opcional)</label>
+                        <input id="coupon-doc-number" type="text" placeholder="Ex: NFCe-004812 ou PDV-#9A2F"
+                            class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                </div>
+
+                <!-- Selected Customer Summary -->
+                <div id="coupon-customer-card" class="bg-bgDark border border-borderSubtle rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p class="text-xs text-gray-400">Cliente selecionado</p>
+                        <p id="sel-cust-name" class="font-bold text-sm">Consumidor não identificado</p>
+                        <p id="sel-cust-doc" class="text-xs text-gray-400">CPF/CNPJ: -</p>
+                    </div>
+                    <div class="flex gap-4 text-right">
+                        <div>
+                            <p class="text-[11px] text-gray-400">Pontos</p>
+                            <p id="sel-cust-points" class="font-extrabold text-accent">0</p>
+                        </div>
+                        <div>
+                            <p class="text-[11px] text-gray-400">Cashback</p>
+                            <p id="sel-cust-cashback" class="font-extrabold text-emerald-400">R$ 0,00</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap gap-2 pt-1">
+                    <button onclick="applyLoyaltyTransaction()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition flex items-center justify-center gap-2">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i> Registrar Fidelidade & Gerar Cupom
+                    </button>
+                    <button onclick="copyCouponForPDV()" class="py-3 px-4 rounded-xl bg-bgDark border border-borderSubtle hover:border-accent text-xs font-semibold flex items-center gap-1.5">
+                        <i data-lucide="copy" class="w-4 h-4 text-accent"></i> Copiar p/ PDV
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: Receipt Identification Preview -->
+            <div class="lg:col-span-5 bg-bgCard border border-borderSubtle rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-bold text-base flex items-center gap-2">
+                            <i data-lucide="printer" class="w-4 h-4 text-accent"></i> Identificação no Cupom Fiscal
+                        </h3>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-accentSoft text-accent font-bold">80mm / 58mm</span>
+                    </div>
+
+                    <div id="coupon-print-area" class="bg-white text-black rounded-xl p-4 font-mono text-xs space-y-2 shadow-inner"></div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="window.print()" class="py-2.5 rounded-xl bg-bgDark border border-borderSubtle hover:border-accent text-xs font-semibold flex items-center justify-center gap-1.5">
+                        <i data-lucide="printer" class="w-4 h-4"></i> Imprimir Bloco
+                    </button>
+                    <button onclick="shareCouponWhatsApp()" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                        <i data-lucide="share-2" class="w-4 h-4"></i> WhatsApp
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: CLIENTES -->
+        <section id="tab-customers" class="hidden space-y-4">
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4 flex flex-col sm:flex-row gap-3 justify-between">
+                <input id="cust-search" type="text" placeholder="Buscar cliente por nome, CPF ou telefone..." oninput="renderCustomers()"
+                    class="flex-1 bg-bgDark border border-borderSubtle rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+                <button onclick="openCustomerModal()" class="px-4 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white text-sm font-bold flex items-center justify-center gap-2 shrink-0">
+                    <i data-lucide="user-plus" class="w-4 h-4"></i> Novo Cliente
+                </button>
+            </div>
+
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-sm">
+                        <thead>
+                            <tr class="bg-bgPanel border-b border-borderSubtle text-xs uppercase text-gray-400">
+                                <th class="py-3 px-4">Cliente</th>
+                                <th class="py-3 px-4">CPF / CNPJ</th>
+                                <th class="py-3 px-4 text-center">Pontos</th>
+                                <th class="py-3 px-4 text-right">Cashback</th>
+                                <th class="py-3 px-4 text-right">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customers-table-body" class="divide-y divide-borderSubtle"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: CAMPANHAS & REGRAS -->
+        <section id="tab-campaigns" class="hidden grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-bgCard border border-borderSubtle rounded-2xl p-5 space-y-4 h-fit">
+                <h3 class="font-bold text-base flex items-center gap-2"><i data-lucide="sliders" class="w-4 h-4 text-accent"></i> Regras Globais de Pontos</h3>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Pontos ganhos a cada R$ 1,00</label>
+                        <input id="rule-points-per-real" type="number" step="0.1" min="0" value="1" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Valor de 1 ponto no resgate (R$)</label>
+                        <input id="rule-point-value" type="number" step="0.01" min="0" value="0.05" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Cashback padrão (% sobre compra)</label>
+                        <input id="rule-cashback-pct" type="number" step="0.1" min="0" value="2" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <button onclick="saveRules()" class="w-full py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white font-bold text-sm">Salvar Regras</button>
+                </div>
+            </div>
+
+            <div class="lg:col-span-2 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="font-bold text-lg">Cupons & Campanhas de Desconto</h3>
+                    <button onclick="openCampaignModal()" class="px-4 py-2 rounded-xl bg-accent hover:bg-accentHover text-white text-xs sm:text-sm font-bold flex items-center gap-1.5">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Nova Campanha
+                    </button>
+                </div>
+                <div id="campaigns-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            </div>
+        </section>
+
+        <!-- TAB 4: EXTRATO -->
+        <section id="tab-transactions" class="hidden bg-bgCard border border-borderSubtle rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-sm">
+                    <thead>
+                        <tr class="bg-bgPanel border-b border-borderSubtle text-xs uppercase text-gray-400">
+                            <th class="py-3 px-4">Data</th>
+                            <th class="py-3 px-4">Cliente</th>
+                            <th class="py-3 px-4">Cupom / Ref</th>
+                            <th class="py-3 px-4 text-right">Desconto</th>
+                            <th class="py-3 px-4 text-center">Pontos</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tx-table-body" class="divide-y divide-borderSubtle"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL: CLIENTE -->
+    <div id="customer-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-md rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 id="customer-modal-title" class="font-bold text-lg">Novo Cliente</h3>
+                <button onclick="closeCustomerModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form onsubmit="saveCustomer(event)" class="p-5 space-y-3">
+                <input type="hidden" id="c-id">
+                <input id="c-name" type="text" required placeholder="Nome completo *" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <div class="grid grid-cols-2 gap-2">
+                    <input id="c-doc" type="text" placeholder="CPF / CNPJ" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                    <input id="c-phone" type="text" placeholder="Telefone / WhatsApp" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                </div>
+                <input id="c-email" type="email" placeholder="E-mail" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Pontos iniciais</label>
+                        <input id="c-points" type="number" step="1" value="0" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] text-gray-400 mb-1">Cashback (R$)</label>
+                        <input id="c-cashback" type="number" step="0.01" value="0" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeCustomerModal()" class="px-4 py-2 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-accent text-white font-bold text-sm">Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: CAMPANHA -->
+    <div id="campaign-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-md rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold text-lg">Nova Campanha / Cupom</h3>
+                <button onclick="closeCampaignModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form onsubmit="saveCampaign(event)" class="p-5 space-y-3">
+                <input id="cp-code" type="text" required placeholder="Código do Cupom (ex: VIP10)" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm uppercase">
+                <input id="cp-name" type="text" required placeholder="Nome da campanha" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <div class="grid grid-cols-2 gap-2">
+                    <select id="cp-type" class="bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                        <option value="percent">Desconto (%)</option>
+                        <option value="fixed">Desconto Fixo (R$)</option>
+                    </select>
+                    <input id="cp-value" type="number" step="0.01" min="0.01" required placeholder="Valor" class="bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                </div>
+                <input id="cp-min" type="number" step="0.01" min="0" value="0" placeholder="Compra mínima (R$)" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeCampaignModal()" class="px-4 py-2 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-accent text-white font-bold text-sm">Criar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: SUPABASE -->
+    <div id="config-modal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-bgPanel border border-borderSubtle w-full max-w-md rounded-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="database" class="w-5 h-5 text-emerald-400"></i> Conexão Supabase</h3>
+                <button onclick="closeConfigModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-3">
+                <input id="cfg-url" type="url" placeholder="https://seu-projeto.supabase.co" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <input id="cfg-key" type="password" placeholder="Anon / Public Key" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm">
+                <div class="pt-2 flex justify-end gap-2">
+                    <button onclick="closeConfigModal()" class="px-4 py-2 rounded-xl bg-gray-800 text-sm">Cancelar</button>
+                    <button onclick="saveConfig()" class="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold text-sm">Salvar e Conectar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SB_CONFIG_KEY = 'stockpro_supabase_cfg';
+        const ERP_CACHE_KEY = 'stockpro_erp_cloud_v2';
+        const LOYALTY_KEY = 'stockpro_loyalty_v1';
+
+        let sbClient = null;
+        let selectedCustomerId = '';
+        let lastCouponText = '';
+
+        let loyalty = {
+            rules: { points_per_real: 1, point_value: 0.05, cashback_pct: 2 },
+            customers: [],
+            campaigns: [
+                { id: 'vip10', code: 'VIP10', name: 'Cliente VIP 10%', type: 'percent', value: 10, min_purchase: 50, active: true },
+                { id: 'off15', code: 'PROMO15', name: 'R$ 15 OFF', type: 'fixed', value: 15, min_purchase: 100, active: true }
+            ],
+            transactions: []
+        };
+
+        let brand = { company_name: 'StockPro', logo_url: '', theme: 'orange' };
+
+        const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+        const formatBRL = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v) || 0);
+
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                warning: 'bg-amber-500 text-black',
+                info: 'bg-bgCard border border-borderSubtle text-white'
+            };
+            const el = document.createElement('div');
+            el.className = `toast px-4 py-3 rounded-xl shadow-2xl text-sm font-medium ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2800);
+        }
+
+        function saveLocal() {
+            localStorage.setItem(LOYALTY_KEY, JSON.stringify(loyalty));
+        }
+
+        function applyBrand() {
+            document.documentElement.setAttribute('data-theme', brand.theme || 'orange');
+            document.getElementById('company-name').textContent = (brand.company_name || 'StockPro') + ' Fidelidade';
+            const logoEl = document.getElementById('brand-logo');
+            if (logoEl) {
+                logoEl.innerHTML = brand.logo_url
+                    ? `<img src="${brand.logo_url}" alt="Logo" class="w-full h-full object-cover">`
+                    : `<i data-lucide="award" class="w-5 h-5 text-white"></i>`;
+            }
+            lucide.createIcons();
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('[id^="tab-"]').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tab}`).classList.remove('hidden');
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const active = btn.dataset.tab === tab;
+                btn.className = active
+                    ? 'tab-btn px-4 py-2.5 rounded-xl bg-accent text-white text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-2'
+                    : 'tab-btn px-4 py-2.5 rounded-xl bg-bgCard border border-borderSubtle text-gray-300 text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2';
+            });
+            lucide.createIcons();
+        }
+
+        function renderAll() {
+            // KPIs
+            document.getElementById('kpi-customers').textContent = loyalty.customers.length;
+            const totalPts = loyalty.customers.reduce((s, c) => s + (Number(c.points) || 0), 0);
+            const totalCb = loyalty.customers.reduce((s, c) => s + (Number(c.cashback) || 0), 0);
+            document.getElementById('kpi-points').textContent = totalPts.toLocaleString('pt-BR');
+            document.getElementById('kpi-cashback').textContent = formatBRL(totalCb);
+            document.getElementById('kpi-campaigns').textContent = loyalty.campaigns.filter(c => c.active !== false).length;
+
+            // Rules form
+            document.getElementById('rule-points-per-real').value = loyalty.rules.points_per_real;
+            document.getElementById('rule-point-value').value = loyalty.rules.point_value;
+            document.getElementById('rule-cashback-pct').value = loyalty.rules.cashback_pct;
+            document.getElementById('rule-pt-val').textContent = Number(loyalty.rules.point_value || 0.05).toFixed(2).replace('.', ',');
+
+            // Selects in Coupon tab
+            const custSel = document.getElementById('coupon-customer-select');
+            custSel.innerHTML = `<option value="">Selecione...</option>` + loyalty.customers.map(c =>
+                `<option value="${c.id}" ${c.id === selectedCustomerId ? 'selected' : ''}>${c.name} ${c.doc ? '(' + c.doc + ')' : ''}</option>`
+            ).join('');
+
+            const campSel = document.getElementById('coupon-campaign');
+            const prevCamp = campSel.value;
+            campSel.innerHTML = `<option value="">Sem cupom promocional</option>` + loyalty.campaigns.filter(cp => cp.active !== false).map(cp =>
+                `<option value="${cp.id}" ${cp.id === prevCamp ? 'selected' : ''}>${cp.code} — ${cp.type === 'percent' ? cp.value + '% OFF' : formatBRL(cp.value) + ' OFF'}</option>`
+            ).join('');
+
+            renderCustomers();
+            renderCampaigns();
+            renderTransactions();
+            updateSelectedCustomerCard();
+            recalcCoupon();
+        }
+
+        function lookupCustomer() {
+            const q = (document.getElementById('coupon-lookup').value || '').trim().toLowerCase();
+            if (!q) return;
+            const found = loyalty.customers.find(c =>
+                (c.name || '').toLowerCase().includes(q) ||
+                (c.doc || '').replace(/\D/g, '').includes(q.replace(/\D/g, '')) ||
+                (c.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, ''))
+            );
+            if (found) {
+                selectedCustomerId = found.id;
+                document.getElementById('coupon-customer-select').value = found.id;
+                updateSelectedCustomerCard();
+                recalcCoupon();
+            }
+        }
+
+        function selectCustomerById(id) {
+            selectedCustomerId = id;
+            updateSelectedCustomerCard();
+            recalcCoupon();
+        }
+
+        function updateSelectedCustomerCard() {
+            const c = loyalty.customers.find(x => x.id === selectedCustomerId);
+            if (!c) {
+                document.getElementById('sel-cust-name').textContent = 'Consumidor não identificado';
+                document.getElementById('sel-cust-doc').textContent = 'CPF/CNPJ: -';
+                document.getElementById('sel-cust-points').textContent = '0';
+                document.getElementById('sel-cust-cashback').textContent = 'R$ 0,00';
+                return;
+            }
+            document.getElementById('sel-cust-name').textContent = c.name;
+            document.getElementById('sel-cust-doc').textContent = `CPF/CNPJ: ${c.doc || '-'} ${c.phone ? '• ' + c.phone : ''}`;
+            document.getElementById('sel-cust-points').textContent = Number(c.points) || 0;
+            document.getElementById('sel-cust-cashback').textContent = formatBRL(c.cashback);
+        }
+
+        function recalcCoupon() {
+            const total = Math.max(0, Number(document.getElementById('coupon-sale-total').value) || 0);
+            const campId = document.getElementById('coupon-campaign').value;
+            const camp = loyalty.campaigns.find(cp => cp.id === campId);
+            const cust = loyalty.customers.find(c => c.id === selectedCustomerId);
+
+            let promoDisc = 0;
+            if (camp && total >= (Number(camp.min_purchase) || 0)) {
+                promoDisc = camp.type === 'percent' ? total * (Number(camp.value) / 100) : Number(camp.value);
+            }
+
+            const ptVal = Number(loyalty.rules.point_value) || 0.05;
+            const maxPts = cust ? (Number(cust.points) || 0) : 0;
+            const redeemPts = Math.min(maxPts, Math.max(0, Math.floor(Number(document.getElementById('coupon-redeem-points').value) || 0)));
+            const ptsDisc = redeemPts * ptVal;
+
+            const maxCb = cust ? (Number(cust.cashback) || 0) : 0;
+            const redeemCb = Math.min(maxCb, Math.max(0, Number(document.getElementById('coupon-redeem-cashback').value) || 0));
+
+            const totalDisc = Math.min(total, promoDisc + ptsDisc + redeemCb);
+            const finalTotal = Math.max(0, total - totalDisc);
+            const earnedPts = cust ? Math.floor(finalTotal * (Number(loyalty.rules.points_per_real) || 0)) : 0;
+            const earnedCb = cust ? Number((finalTotal * ((Number(loyalty.rules.cashback_pct) || 0) / 100)).toFixed(2)) : 0;
+
+            const docNum = (document.getElementById('coupon-doc-number').value || '').trim() || 'CUPOM-PENDENTE';
+            const company = brand.company_name || 'StockPro';
+            const nowStr = new Date().toLocaleString('pt-BR');
+
+            document.getElementById('coupon-print-area').innerHTML = `
+                <div class="text-center border-b border-dashed border-gray-400 pb-2">
+                    <p class="font-bold text-sm">${company}</p>
+                    <p>IDENTIFICACAO FIDELIDADE</p>
+                    <p>Ref: ${docNum} • ${nowStr}</p>
+                </div>
+                <div class="py-1.5 border-b border-dashed border-gray-400 space-y-0.5">
+                    <p><b>Cliente:</b> ${cust ? cust.name : 'Nao identificado'}</p>
+                    <p><b>CPF/CNPJ:</b> ${cust && cust.doc ? cust.doc : 'Nao informado'}</p>
+                </div>
+                <div class="py-1.5 space-y-0.5">
+                    <div class="flex justify-between"><span>Subtotal:</span><span>${formatBRL(total)}</span></div>
+                    ${camp ? `<div class="flex justify-between"><span>Cupom ${camp.code}:</span><span>-${formatBRL(promoDisc)}</span></div>` : ''}
+                    ${redeemPts > 0 ? `<div class="flex justify-between"><span>Resgate (${redeemPts} pts):</span><span>-${formatBRL(ptsDisc)}</span></div>` : ''}
+                    ${redeemCb > 0 ? `<div class="flex justify-between"><span>Cashback:</span><span>-${formatBRL(redeemCb)}</span></div>` : ''}
+                    <div class="flex justify-between font-bold text-sm pt-1"><span>TOTAL LIQUIDO:</span><span>${formatBRL(finalTotal)}</span></div>
+                </div>
+                <div class="border-t border-dashed border-gray-400 pt-1.5 text-[11px]">
+                    <p><b>Pontos ganhos:</b> +${earnedPts} pts (Saldo: ${(maxPts - redeemPts + earnedPts)})</p>
+                    <p><b>Cashback ganho:</b> +${formatBRL(earnedCb)}</p>
+                </div>
+            `;
+
+            lastCouponText = `*${company} - Fidelidade*\nRef: ${docNum}\nCliente: ${cust ? cust.name : 'Consumidor'} (${cust && cust.doc ? cust.doc : '-'})\nSubtotal: ${formatBRL(total)}\nDescontos: -${formatBRL(totalDisc)}\n*Total: ${formatBRL(finalTotal)}*\nPontos ganhos: +${earnedPts} pts`;
+            return { total, totalDisc, finalTotal, redeemPts, redeemCb, earnedPts, earnedCb, camp, docNum };
+        }
+
+        async function applyLoyaltyTransaction() {
+            const cust = loyalty.customers.find(c => c.id === selectedCustomerId);
+            if (!cust) return showToast('Selecione ou cadastre um cliente primeiro.', 'warning');
+
+            const calc = recalcCoupon();
+            const prevPts = Number(cust.points) || 0;
+            const nextPts = Math.max(0, prevPts - calc.redeemPts + calc.earnedPts);
+            const prevCb = Number(cust.cashback) || 0;
+            const nextCb = Math.max(0, Number((prevCb - calc.redeemCb + calc.earnedCb).toFixed(2)));
+
+            cust.points = nextPts;
+            cust.cashback = nextCb;
+
+            const tx = {
+                id: uuid(),
+                customer_id: cust.id,
+                customer_name: cust.name,
+                doc_number: calc.docNum,
+                discount_total: calc.totalDisc,
+                points_delta: calc.earnedPts - calc.redeemPts,
+                created_at: new Date().toISOString()
+            };
+            loyalty.transactions.unshift(tx);
+            saveLocal();
+
+            if (sbClient) {
+                await Promise.all([
+                    sbClient.from('loyalty_customers').upsert(cust),
+                    sbClient.from('loyalty_transactions').insert(tx)
+                ]);
+            }
+
+            document.getElementById('coupon-redeem-points').value = 0;
+            document.getElementById('coupon-redeem-cashback').value = 0;
+            renderAll();
+            showToast(`Fidelidade aplicada para ${cust.name}!`, 'success');
+        }
+
+        function copyCouponForPDV() {
+            const calc = recalcCoupon();
+            localStorage.setItem('stockpro_pdv_coupon_draft', JSON.stringify({
+                customer_name: (loyalty.customers.find(c => c.id === selectedCustomerId) || {}).name || '',
+                customer_doc: (loyalty.customers.find(c => c.id === selectedCustomerId) || {}).doc || '',
+                discount: Number(calc.totalDisc.toFixed(2)),
+                coupon_code: calc.camp ? calc.camp.code : ''
+            }));
+            const ta = document.createElement('textarea');
+            ta.value = lastCouponText;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Desconto enviado ao rascunho do PDV e texto copiado!', 'success');
+        }
+
+        function shareCouponWhatsApp() {
+            window.open('https://wa.me/?text=' + encodeURIComponent(lastCouponText), '_blank');
+        }
+
+        // --- CUSTOMERS CRUD ---
+        function renderCustomers() {
+            const q = (document.getElementById('cust-search').value || '').toLowerCase();
+            const list = loyalty.customers.filter(c => !q || [c.name, c.doc, c.phone].some(v => (v || '').toLowerCase().includes(q)));
+            document.getElementById('customers-table-body').innerHTML = list.map(c => `
+                <tr class="hover:bg-gray-800/40">
+                    <td class="py-3 px-4"><p class="font-semibold">${c.name}</p><p class="text-xs text-gray-400">${c.phone || c.email || ''}</p></td>
+                    <td class="py-3 px-4 text-xs text-gray-300">${c.doc || '-'}</td>
+                    <td class="py-3 px-4 text-center font-bold text-accent">${c.points || 0}</td>
+                    <td class="py-3 px-4 text-right font-semibold text-emerald-400">${formatBRL(c.cashback)}</td>
+                    <td class="py-3 px-4 text-right space-x-1">
+                        <button onclick="selectedCustomerId='${c.id}'; switchTab('coupon'); renderAll();" class="px-2.5 py-1 rounded-lg bg-accentSoft text-accent text-xs font-bold">Usar</button>
+                        <button onclick="openCustomerModal('${c.id}')" class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-300"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                    </td>
+                </tr>
+            `).join('') || `<tr><td colspan="5" class="py-8 text-center text-gray-400">Nenhum cliente cadastrado.</td></tr>`;
+            lucide.createIcons();
+        }
+
+        function openCustomerModal(id = null) {
+            document.getElementById('c-id').value = id || '';
+            document.getElementById('customer-modal-title').textContent = id ? 'Editar Cliente' : 'Novo Cliente';
+            if (id) {
+                const c = loyalty.customers.find(x => x.id === id);
+                if (c) {
+                    document.getElementById('c-name').value = c.name;
+                    document.getElementById('c-doc').value = c.doc || '';
+                    document.getElementById('c-phone').value = c.phone || '';
+                    document.getElementById('c-email').value = c.email || '';
+                    document.getElementById('c-points').value = c.points || 0;
+                    document.getElementById('c-cashback').value = c.cashback || 0;
+                }
+            } else {
+                ['c-name', 'c-doc', 'c-phone', 'c-email'].forEach(i => document.getElementById(i).value = '');
+                document.getElementById('c-points').value = 0;
+                document.getElementById('c-cashback').value = 0;
+            }
+            document.getElementById('customer-modal').classList.remove('hidden');
+        }
+        function closeCustomerModal() { document.getElementById('customer-modal').classList.add('hidden'); }
+
+        async function saveCustomer(e) {
+            e.preventDefault();
+            const id = document.getElementById('c-id').value || uuid();
+            const cust = {
+                id,
+                name: document.getElementById('c-name').value.trim(),
+                doc: document.getElementById('c-doc').value.trim(),
+                phone: document.getElementById('c-phone').value.trim(),
+                email: document.getElementById('c-email').value.trim(),
+                points: Number(document.getElementById('c-points').value) || 0,
+                cashback: Number(document.getElementById('c-cashback').value) || 0
+            };
+            const idx = loyalty.customers.findIndex(x => x.id === id);
+            if (idx >= 0) loyalty.customers[idx] = cust; else loyalty.customers.unshift(cust);
+            selectedCustomerId = id;
+            saveLocal();
+            if (sbClient) await sbClient.from('loyalty_customers').upsert(cust);
+            closeCustomerModal();
+            renderAll();
+            showToast('Cliente salvo!', 'success');
+        }
+
+        // --- CAMPAIGNS & RULES ---
+        function renderCampaigns() {
+            document.getElementById('campaigns-list').innerHTML = loyalty.campaigns.map(cp => `
+                <div class="bg-bgCard border border-borderSubtle rounded-2xl p-4 flex items-center justify-between gap-3">
+                    <div>
+                        <span class="px-2 py-0.5 rounded-md bg-accentSoft text-accent text-xs font-extrabold">${cp.code}</span>
+                        <h4 class="font-bold text-sm mt-1">${cp.name}</h4>
+                        <p class="text-xs text-gray-400">${cp.type === 'percent' ? cp.value + '% OFF' : formatBRL(cp.value) + ' OFF'} • Mín: ${formatBRL(cp.min_purchase)}</p>
+                    </div>
+                    <button onclick="deleteCampaign('${cp.id}')" class="p-2 rounded-lg hover:bg-red-500/20 text-red-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+        function openCampaignModal() { document.getElementById('campaign-modal').classList.remove('hidden'); }
+        function closeCampaignModal() { document.getElementById('campaign-modal').classList.add('hidden'); }
+        async function saveCampaign(e) {
+            e.preventDefault();
+            const cp = {
+                id: uuid(),
+                code: document.getElementById('cp-code').value.trim().toUpperCase(),
+                name: document.getElementById('cp-name').value.trim(),
+                type: document.getElementById('cp-type').value,
+                value: Number(document.getElementById('cp-value').value) || 0,
+                min_purchase: Number(document.getElementById('cp-min').value) || 0,
+                active: true
+            };
+            loyalty.campaigns.push(cp);
+            saveLocal();
+            if (sbClient) await sbClient.from('loyalty_campaigns').upsert(cp);
+            e.target.reset();
+            closeCampaignModal();
+            renderAll();
+            showToast('Campanha criada!', 'success');
+        }
+        async function deleteCampaign(id) {
+            loyalty.campaigns = loyalty.campaigns.filter(c => c.id !== id);
+            saveLocal();
+            if (sbClient) await sbClient.from('loyalty_campaigns').delete().eq('id', id);
+            renderAll();
+        }
+        function saveRules() {
+            loyalty.rules = {
+                points_per_real: Number(document.getElementById('rule-points-per-real').value) || 0,
+                point_value: Number(document.getElementById('rule-point-value').value) || 0,
+                cashback_pct: Number(document.getElementById('rule-cashback-pct').value) || 0
+            };
+            saveLocal();
+            renderAll();
+            showToast('Regras de fidelidade salvas!', 'success');
+        }
+
+        function renderTransactions() {
+            document.getElementById('tx-table-body').innerHTML = loyalty.transactions.slice(0, 50).map(t => `
+                <tr>
+                    <td class="py-3 px-4 text-xs text-gray-400">${new Date(t.created_at).toLocaleString('pt-BR')}</td>
+                    <td class="py-3 px-4 font-semibold">${t.customer_name}</td>
+                    <td class="py-3 px-4 text-xs">${t.doc_number}</td>
+                    <td class="py-3 px-4 text-right text-emerald-400 font-semibold">-${formatBRL(t.discount_total)}</td>
+                    <td class="py-3 px-4 text-center font-bold ${t.points_delta >= 0 ? 'text-accent' : 'text-amber-400'}">${t.points_delta >= 0 ? '+' : ''}${t.points_delta} pts</td>
+                </tr>
+            `).join('') || `<tr><td colspan="5" class="py-8 text-center text-gray-400">Nenhuma transação registrada.</td></tr>`;
+        }
+
+        // --- SUPABASE ---
+        function openConfigModal() { document.getElementById('config-modal').classList.remove('hidden'); }
+        function closeConfigModal() { document.getElementById('config-modal').classList.add('hidden'); }
+        async function saveConfig() {
+            const url = document.getElementById('cfg-url').value.trim();
+            const key = document.getElementById('cfg-key').value.trim();
+            if (!url || !key) return showToast('Preencha URL e Anon Key.', 'warning');
+            localStorage.setItem(SB_CONFIG_KEY, JSON.stringify({ url, key, realtime: true }));
+            closeConfigModal();
+            await connectSupabase(url, key);
+            showToast('Supabase conectado!', 'success');
+        }
+
+        async function connectSupabase(url, key) {
+            try {
+                sbClient = window.supabase.createClient(url, key);
+                document.getElementById('sync-label').textContent = 'Online';
+                await syncCloud(false);
+            } catch {
+                sbClient = null;
+                document.getElementById('sync-label').textContent = 'Offline';
+            }
+        }
+
+        async function syncCloud(notify = true) {
+            if (!sbClient) {
+                if (notify) showToast('Configure o Supabase para sincronizar.', 'warning');
+                return;
+            }
+            const icon = document.getElementById('icon-sync');
+            icon.classList.add('animate-spin');
+            try {
+                const [setRes, custRes, campRes, txRes] = await Promise.all([
+                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle(),
+                    sbClient.from('loyalty_customers').select('*').order('name'),
+                    sbClient.from('loyalty_campaigns').select('*'),
+                    sbClient.from('loyalty_transactions').select('*').order('created_at', { ascending: false }).limit(100)
+                ]);
+                if (setRes.data) { brand = { ...brand, ...setRes.data }; applyBrand(); }
+                if (!custRes.error && custRes.data) loyalty.customers = custRes.data;
+                if (!campRes.error && campRes.data && campRes.data.length) loyalty.campaigns = campRes.data;
+                if (!txRes.error && txRes.data) loyalty.transactions = txRes.data;
+                saveLocal();
+                renderAll();
+                if (notify) showToast('Fidelidade sincronizada!', 'success');
+            } catch (e) {
+                if (notify) showToast('Usando cache local (' + e.message + ')', 'warning');
+            } finally {
+                icon.classList.remove('animate-spin');
+            }
+        }
+
+        async function initLoyalty() {
+            if (!window.__ACCESS_GRANTED__) return;
+            try {
+                const erpCache = JSON.parse(localStorage.getItem(ERP_CACHE_KEY) || '{}');
+                if (erpCache.settings) brand = { ...brand, ...erpCache.settings };
+            } catch {}
+            applyBrand();
+
+            try {
+                const saved = JSON.parse(localStorage.getItem(LOYALTY_KEY) || 'null');
+                if (saved) loyalty = { ...loyalty, ...saved };
+            } catch {}
+            renderAll();
+
+            const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+            if (cfg.url && cfg.key) {
+                document.getElementById('cfg-url').value = cfg.url;
+                document.getElementById('cfg-key').value = cfg.key;
+                await connectSupabase(cfg.url, cfg.key);
+            }
+            lucide.createIcons();
+        }
+
+        window.onload = initLoyalty;
+    </script>
+</body>
+</html>
