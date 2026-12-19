@@ -179,7 +179,7 @@
                     <i data-lucide="clipboard-check" class="w-5 h-5"></i> Inventário / Balanço
                 </button>
                 <button onclick="switchView('suppliers')" class="nav-item w-full flex items-center gap-3 px-5 py-3 text-sm font-medium text-gray-300 hover:bg-gray-800/60 transition-colors" data-view="suppliers">
-                    <i data-lucide="truck" class="w-5 h-5"></i> Fornecedores
+                    <i data-lucide="tags" class="w-5 h-5"></i> Categorias & Fornec.
                 </button>
                 <button onclick="switchView('history')" class="nav-item w-full flex items-center gap-3 px-5 py-3 text-sm font-medium text-gray-300 hover:bg-gray-800/60 transition-colors" data-view="history">
                     <i data-lucide="history" class="w-5 h-5"></i> Auditoria / Logs
@@ -326,10 +326,13 @@
                         <div class="flex flex-col sm:flex-row gap-3">
                             <div class="relative flex-1">
                                 <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                                <input id="prod-search" type="text" placeholder="Buscar por nome, SKU ou código de barras..." oninput="renderProducts()"
+                                <input id="prod-search" type="text" placeholder="Buscar por nome, SKU, código de barras ou corredor..." oninput="renderProducts()"
                                     class="w-full bg-bgDark border border-borderSubtle rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-accent">
                             </div>
-                            <button onclick="openScannerModal('search')" class="px-4 py-2.5 rounded-xl bg-bgDark border border-borderSubtle hover:border-accent text-sm flex items-center justify-center gap-2">
+                            <button onclick="switchView('suppliers')" class="px-4 py-2.5 rounded-xl bg-bgDark border border-borderSubtle hover:border-accent text-sm flex items-center justify-center gap-2 shrink-0">
+                                <i data-lucide="tags" class="w-4 h-4 text-accent"></i> Categorias
+                            </button>
+                            <button onclick="openScannerModal('search')" class="px-4 py-2.5 rounded-xl bg-bgDark border border-borderSubtle hover:border-accent text-sm flex items-center justify-center gap-2 shrink-0">
                                 <i data-lucide="camera" class="w-4 h-4 text-accent"></i> Ler EAN
                             </button>
                         </div>
@@ -482,12 +485,15 @@
                         </div>
 
                         <div class="bg-bgCard border border-borderSubtle rounded-2xl p-5 h-fit space-y-4">
-                            <h3 class="font-bold text-lg">Categorias</h3>
+                            <div class="flex items-center justify-between">
+                                <h3 class="font-bold text-lg flex items-center gap-2"><i data-lucide="tags" class="w-5 h-5 text-accent"></i> Categorias</h3>
+                                <span id="cat-total-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-accentSoft text-accent font-bold">0</span>
+                            </div>
                             <form onsubmit="addCategory(event)" class="flex gap-2">
                                 <input id="new-category-name" type="text" required placeholder="Nova categoria..." class="flex-1 bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent">
                                 <button type="submit" class="px-4 py-2 rounded-xl bg-accent hover:bg-accentHover text-white text-sm font-semibold">Add</button>
                             </form>
-                            <div id="categories-list" class="space-y-2 max-h-96 overflow-y-auto pr-1"></div>
+                            <div id="categories-list" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
                         </div>
                     </div>
                 </section>
@@ -652,20 +658,39 @@
 
     <!-- PRODUCT MODAL -->
     <div id="product-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-        <div class="bg-bgPanel border border-borderSubtle w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="bg-bgPanel border border-borderSubtle w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden">
             <div class="px-5 py-4 border-b border-borderSubtle flex items-center justify-between">
                 <h3 id="product-modal-title" class="font-bold text-lg">Novo Produto</h3>
                 <button onclick="closeProductModal()" class="p-2 rounded-lg hover:bg-gray-800 text-gray-400"><i data-lucide="x" class="w-5 h-5"></i></button>
             </div>
             <form id="product-form" onsubmit="saveProduct(event)" class="p-5 overflow-y-auto space-y-4">
                 <input type="hidden" id="prod-id">
+                <input type="hidden" id="prod-image-url">
+
+                <!-- Foto + Nome -->
+                <div class="flex items-center gap-3.5 bg-bgDark border border-borderSubtle rounded-2xl p-3">
+                    <div id="prod-photo-preview" class="w-16 h-16 rounded-xl bg-bgCard border border-borderSubtle flex items-center justify-center overflow-hidden shrink-0">
+                        <i data-lucide="package" class="w-7 h-7 text-gray-500"></i>
+                    </div>
+                    <div class="flex-1 min-w-0 space-y-1.5">
+                        <p class="text-xs font-semibold text-gray-300">Imagem do Produto (opcional)</p>
+                        <div class="flex flex-wrap gap-2">
+                            <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-accentSoft text-accent text-xs font-semibold hover:opacity-90">
+                                Escolher Foto
+                                <input type="file" accept="image/*" onchange="handleProductPhotoUpload(event)" class="hidden">
+                            </label>
+                            <button type="button" onclick="clearProductPhoto()" class="px-2.5 py-1.5 rounded-lg bg-bgCard border border-borderSubtle text-xs text-gray-300 hover:text-red-400">Remover</button>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="sm:col-span-2">
                         <label class="block text-xs text-gray-400 mb-1">Nome do Produto *</label>
-                        <input id="prod-name" type="text" required class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                        <input id="prod-name" type="text" required placeholder="Ex: Teclado Mecânico RGB" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
                     </div>
                     <div>
-                        <label class="block text-xs text-gray-400 mb-1">SKU</label>
+                        <label class="block text-xs text-gray-400 mb-1">SKU / Código Interno</label>
                         <input id="prod-sku" type="text" placeholder="Auto" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
                     </div>
                     <div>
@@ -676,12 +701,30 @@
                         </div>
                     </div>
                     <div>
-                        <label class="block text-xs text-gray-400 mb-1">Categoria</label>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs text-gray-400">Categoria</label>
+                            <button type="button" onclick="quickCreateCategoryFromProduct()" class="text-[11px] text-accent hover:underline font-semibold">+ Nova Categoria</button>
+                        </div>
                         <select id="prod-category" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent"></select>
                     </div>
                     <div>
                         <label class="block text-xs text-gray-400 mb-1">Fornecedor</label>
                         <select id="prod-supplier" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent"></select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Unidade</label>
+                        <select id="prod-unit" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                            <option value="UN">UN (Unidade)</option>
+                            <option value="KG">KG (Quilo)</option>
+                            <option value="LT">LT (Litro)</option>
+                            <option value="CX">CX (Caixa)</option>
+                            <option value="PCT">PCT (Pacote)</option>
+                            <option value="MT">MT (Metro)</option>
+                            <option value="PAR">PAR (Par)</option>
+                        </select>
                     </div>
                     <div>
                         <label class="block text-xs text-gray-400 mb-1">Quantidade Atual *</label>
@@ -692,6 +735,7 @@
                         <input id="prod-min" type="number" step="0.001" value="5" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
                     </div>
                 </div>
+
                 <div class="grid grid-cols-3 gap-3">
                     <div>
                         <label class="block text-xs text-gray-400 mb-1">Custo (R$)</label>
@@ -706,6 +750,22 @@
                         <div id="prod-margin-preview" class="bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm font-bold text-emerald-400 text-center">0%</div>
                     </div>
                 </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Localização / Corredor</label>
+                        <input id="prod-location" type="text" placeholder="Ex: Corredor A • Prat. 3" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-400 mb-1">Data de Validade (opcional)</label>
+                        <input id="prod-expiry" type="date" class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-accent">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs text-gray-400 mb-1">Descrição / Observações Técnicas</label>
+                        <textarea id="prod-notes" rows="2" placeholder="Marca, modelo, cor, detalhes de embalagem..." class="w-full bg-bgDark border border-borderSubtle rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent"></textarea>
+                    </div>
+                </div>
+
                 <div class="pt-2 flex justify-end gap-2">
                     <button type="button" onclick="closeProductModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-sm">Cancelar</button>
                     <button type="submit" class="px-6 py-2.5 rounded-xl bg-accent hover:bg-accentHover text-white font-bold text-sm">Salvar Produto</button>
@@ -1371,7 +1431,7 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             const sort = document.getElementById('prod-sort').value;
 
             let list = state.products.filter(p => {
-                const matchQ = !q || [p.name, p.sku, p.barcode].some(v => (v || '').toLowerCase().includes(q));
+                const matchQ = !q || [p.name, p.sku, p.barcode, p.location, p.category].some(v => (v || '').toLowerCase().includes(q));
                 const matchC = !cat || p.category === cat;
                 const matchS = !sup || p.supplier_id === sup;
                 const matchSt = !status || (status === 'zero' ? p.quantity <= 0 : status === 'low' ? p.quantity <= p.min_quantity : p.quantity > p.min_quantity);
@@ -1385,20 +1445,33 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
 
             document.getElementById('products-table-body').innerHTML = list.map(p => {
                 const margin = p.cost_price > 0 ? (((p.sale_price - p.cost_price) / p.cost_price) * 100).toFixed(0) : 0;
+                const unit = p.unit || 'UN';
                 const badge = p.quantity <= 0 ? '<span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-red-500/20 text-red-400">Zerado</span>' :
                               p.quantity <= p.min_quantity ? '<span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-500/20 text-amber-400">Baixo</span>' :
                               '<span class="px-2 py-0.5 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-400">Normal</span>';
+                const thumb = p.image_url
+                    ? `<img src="${p.image_url}" alt="" class="w-10 h-10 rounded-xl object-cover border border-borderSubtle shrink-0">`
+                    : `<div class="w-10 h-10 rounded-xl bg-bgDark border border-borderSubtle flex items-center justify-center text-gray-500 shrink-0"><i data-lucide="package" class="w-4 h-4"></i></div>`;
                 return `
                     <tr class="hover:bg-gray-800/40">
-                        <td class="py-3 px-4"><p class="font-semibold">${p.name}</p><p class="text-xs text-gray-400">${p.sku || ''} ${p.barcode ? '• ' + p.barcode : ''}</p></td>
-                        <td class="py-3 px-4 text-xs text-gray-300">${p.category || '-'}</td>
-                        <td class="py-3 px-4 text-center font-bold">${p.quantity} <span class="text-xs font-normal text-gray-400">/ ${p.min_quantity}</span></td>
+                        <td class="py-3 px-4">
+                            <div class="flex items-center gap-3">
+                                ${thumb}
+                                <div class="min-w-0">
+                                    <p class="font-semibold truncate">${p.name}</p>
+                                    <p class="text-xs text-gray-400">${p.sku || ''} ${p.barcode ? '• ' + p.barcode : ''} ${p.location ? '• Loc: ' + p.location : ''}</p>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 text-xs text-gray-300"><span class="px-2 py-0.5 rounded-md bg-bgDark border border-borderSubtle">${p.category || '-'}</span></td>
+                        <td class="py-3 px-4 text-center font-bold">${p.quantity} <span class="text-[11px] font-semibold text-gray-400">${unit}</span> <span class="text-xs font-normal text-gray-500">/ ${p.min_quantity}</span></td>
                         <td class="py-3 px-4 text-right text-xs"><p class="text-gray-400">${formatBRL(p.cost_price)}</p><p class="font-semibold">${formatBRL(p.sale_price)}</p></td>
                         <td class="py-3 px-4 text-center text-xs font-semibold text-emerald-400">${margin}%</td>
                         <td class="py-3 px-4 text-center">${badge}</td>
                         <td class="py-3 px-4 text-right space-x-1">
-                            <button onclick="openProductModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-300"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
-                            <button onclick="deleteProduct('${p.id}')" class="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                            <button onclick="duplicateProduct('${p.id}')" class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-accent" title="Duplicar"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                            <button onclick="openProductModal('${p.id}')" class="p-1.5 rounded-lg hover:bg-gray-700 text-gray-300" title="Editar"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                            <button onclick="deleteProduct('${p.id}')" class="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400" title="Excluir"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                         </td>
                     </tr>
                 `;
@@ -1406,10 +1479,13 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
 
             document.getElementById('products-mobile-cards').innerHTML = list.map(p => `
                 <div class="p-4 flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <p class="font-semibold text-sm truncate">${p.name}</p>
-                        <p class="text-xs text-gray-400">${p.sku || ''} • ${formatBRL(p.sale_price)}</p>
-                        <p class="text-xs font-bold mt-1 ${p.quantity <= p.min_quantity ? 'text-red-400' : 'text-emerald-400'}">Qtd: ${p.quantity} (Mín: ${p.min_quantity})</p>
+                    <div class="flex items-center gap-3 min-w-0">
+                        ${p.image_url ? `<img src="${p.image_url}" class="w-11 h-11 rounded-xl object-cover border border-borderSubtle shrink-0">` : ''}
+                        <div class="min-w-0">
+                            <p class="font-semibold text-sm truncate">${p.name}</p>
+                            <p class="text-xs text-gray-400">${p.category || ''} • ${formatBRL(p.sale_price)}</p>
+                            <p class="text-xs font-bold mt-1 ${p.quantity <= p.min_quantity ? 'text-red-400' : 'text-emerald-400'}">Qtd: ${p.quantity} ${p.unit || 'UN'} (Mín: ${p.min_quantity})</p>
+                        </div>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
                         <button onclick="openProductModal('${p.id}')" class="p-2 rounded-lg bg-bgDark border border-borderSubtle text-gray-300"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
@@ -1420,9 +1496,81 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             lucide.createIcons();
         }
 
+        function updateProductPhotoPreview(url) {
+            const prev = document.getElementById('prod-photo-preview');
+            if (!prev) return;
+            prev.innerHTML = url
+                ? `<img src="${url}" alt="Produto" class="w-full h-full object-cover">`
+                : `<i data-lucide="package" class="w-7 h-7 text-gray-500"></i>`;
+            lucide.createIcons();
+        }
+
+        function handleProductPhotoUpload(e) {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const scale = Math.min(1, 220 / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                    document.getElementById('prod-image-url').value = dataUrl;
+                    updateProductPhotoPreview(dataUrl);
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearProductPhoto() {
+            document.getElementById('prod-image-url').value = '';
+            updateProductPhotoPreview('');
+        }
+
+        function quickCreateCategoryFromProduct() {
+            const name = prompt('Nome da nova categoria:');
+            if (!name) return;
+            const clean = name.trim();
+            if (!clean) return;
+            if (!state.categories.some(c => c.toLowerCase() === clean.toLowerCase())) {
+                state.categories.push(clean);
+                saveLocal();
+                syncCategoriesToCloud();
+            }
+            populateFilterSelects();
+            const matched = state.categories.find(c => c.toLowerCase() === clean.toLowerCase()) || clean;
+            document.getElementById('prod-category').value = matched;
+            showToast(`Categoria "${matched}" selecionada!`, 'success');
+        }
+
+        function duplicateProduct(id) {
+            const orig = state.products.find(x => x.id === id);
+            if (!orig) return;
+            openProductModal();
+            document.getElementById('product-modal-title').textContent = 'Duplicar Produto';
+            document.getElementById('prod-name').value = orig.name + ' (Cópia)';
+            document.getElementById('prod-sku').value = 'SKU-' + Math.floor(1000 + Math.random() * 9000);
+            document.getElementById('prod-category').value = orig.category || state.categories[0];
+            document.getElementById('prod-supplier').value = orig.supplier_id || '';
+            document.getElementById('prod-unit').value = orig.unit || 'UN';
+            document.getElementById('prod-qty').value = 0;
+            document.getElementById('prod-min').value = orig.min_quantity;
+            document.getElementById('prod-cost').value = orig.cost_price;
+            document.getElementById('prod-price').value = orig.sale_price;
+            document.getElementById('prod-location').value = orig.location || '';
+            document.getElementById('prod-notes').value = orig.notes || '';
+            calcMarginPreview();
+        }
+
         function openProductModal(id = null) {
             document.getElementById('product-form').reset();
             document.getElementById('prod-id').value = id || '';
+            document.getElementById('prod-image-url').value = '';
             document.getElementById('product-modal-title').textContent = id ? 'Editar Produto' : 'Novo Produto';
             if (id) {
                 const p = state.products.find(x => x.id === id);
@@ -1430,15 +1578,27 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
                     document.getElementById('prod-name').value = p.name;
                     document.getElementById('prod-sku').value = p.sku || '';
                     document.getElementById('prod-barcode').value = p.barcode || '';
+                    if (p.category && !state.categories.includes(p.category)) {
+                        state.categories.push(p.category);
+                        populateFilterSelects();
+                    }
                     document.getElementById('prod-category').value = p.category || state.categories[0];
                     document.getElementById('prod-supplier').value = p.supplier_id || '';
+                    document.getElementById('prod-unit').value = p.unit || 'UN';
                     document.getElementById('prod-qty').value = p.quantity;
                     document.getElementById('prod-min').value = p.min_quantity;
                     document.getElementById('prod-cost').value = p.cost_price;
                     document.getElementById('prod-price').value = p.sale_price;
+                    document.getElementById('prod-location').value = p.location || '';
+                    document.getElementById('prod-expiry').value = p.expiry_date || '';
+                    document.getElementById('prod-notes').value = p.notes || '';
+                    document.getElementById('prod-image-url').value = p.image_url || '';
+                    updateProductPhotoPreview(p.image_url || '');
                 }
             } else {
                 document.getElementById('prod-min').value = state.settings.low_stock_alert || 5;
+                document.getElementById('prod-unit').value = 'UN';
+                updateProductPhotoPreview('');
             }
             calcMarginPreview();
             document.getElementById('product-modal').classList.remove('hidden');
@@ -1460,10 +1620,15 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
                 barcode: document.getElementById('prod-barcode').value.trim(),
                 category: document.getElementById('prod-category').value,
                 supplier_id: document.getElementById('prod-supplier').value || null,
+                unit: document.getElementById('prod-unit').value || 'UN',
                 quantity: Number(document.getElementById('prod-qty').value) || 0,
                 min_quantity: Number(document.getElementById('prod-min').value) || 0,
                 cost_price: Number(document.getElementById('prod-cost').value) || 0,
                 sale_price: Number(document.getElementById('prod-price').value) || 0,
+                location: document.getElementById('prod-location').value.trim(),
+                expiry_date: document.getElementById('prod-expiry').value || null,
+                notes: document.getElementById('prod-notes').value.trim(),
+                image_url: document.getElementById('prod-image-url').value || '',
                 updated_at: new Date().toISOString()
             };
             const idx = state.products.findIndex(x => x.id === id);
@@ -1472,9 +1637,29 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             if (sbClient) {
                 setSyncStatus('syncing');
                 const { error } = await sbClient.from('products').upsert(prod);
-                setSyncStatus('connected');
-                if (error) showToast('Salvo local (Erro nuvem: ' + error.message + ')', 'warning');
-                else showToast('Produto salvo na nuvem!', 'success');
+                if (error) {
+                    // Fallback caso colunas extras ainda não existam na tabela products do Supabase
+                    const coreProd = {
+                        id: prod.id,
+                        name: prod.name,
+                        sku: prod.sku,
+                        barcode: prod.barcode,
+                        category: prod.category,
+                        supplier_id: prod.supplier_id,
+                        quantity: prod.quantity,
+                        min_quantity: prod.min_quantity,
+                        cost_price: prod.cost_price,
+                        sale_price: prod.sale_price,
+                        updated_at: prod.updated_at
+                    };
+                    const retry = await sbClient.from('products').upsert(coreProd);
+                    setSyncStatus('connected');
+                    if (retry.error) showToast('Salvo local (Erro nuvem: ' + retry.error.message + ')', 'warning');
+                    else showToast('Produto salvo na nuvem!', 'success');
+                } else {
+                    setSyncStatus('connected');
+                    showToast('Produto salvo na nuvem!', 'success');
+                }
             } else showToast('Produto salvo localmente!', 'success');
             closeProductModal();
             refreshAllViews();
@@ -1611,13 +1796,95 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
                 </div>
             `).join('') || `<p class="text-sm text-gray-400">Nenhum fornecedor.</p>`;
 
-            document.getElementById('categories-list').innerHTML = state.categories.map(c => `
-                <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-bgDark border border-borderSubtle text-sm">
-                    <span>${c}</span>
-                    <button onclick="deleteCategory('${c}')" class="text-gray-400 hover:text-red-400"><i data-lucide="x" class="w-4 h-4"></i></button>
-                </div>
-            `).join('');
+            const badge = document.getElementById('cat-total-badge');
+            if (badge) badge.textContent = state.categories.length;
+
+            document.getElementById('categories-list').innerHTML = state.categories.map(c => {
+                const prodsInCat = state.products.filter(p => p.category === c);
+                const totalVal = prodsInCat.reduce((s, p) => s + ((Number(p.quantity) || 0) * (Number(p.cost_price) || 0)), 0);
+                const safeCat = c.replace(/'/g, "\\'");
+                return `
+                <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-bgDark border border-borderSubtle text-sm">
+                    <div class="min-w-0">
+                        <p class="font-semibold truncate">${c}</p>
+                        <p class="text-[11px] text-gray-400">${prodsInCat.length} produto(s) • ${formatBRL(totalVal)}</p>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button onclick="renameCategory('${safeCat}')" class="p-1.5 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-accent" title="Renomear categoria"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+                        <button onclick="deleteCategory('${safeCat}')" class="p-1.5 rounded-lg hover:bg-red-500/15 text-gray-400 hover:text-red-400" title="Excluir categoria"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                </div>`;
+            }).join('') || `<p class="text-xs text-gray-400 text-center py-4">Nenhuma categoria cadastrada.</p>`;
             lucide.createIcons();
+        }
+        function openSupplierModal() { document.getElementById('supplier-modal').classList.remove('hidden'); }
+        function closeSupplierModal() { document.getElementById('supplier-modal').classList.add('hidden'); }
+        async function saveSupplier(e) {
+            e.preventDefault();
+            const sup = { id: uuid(), name: document.getElementById('sup-name').value.trim(), contact: document.getElementById('sup-contact').value.trim(), phone: document.getElementById('sup-phone').value.trim(), email: document.getElementById('sup-email').value.trim() };
+            state.suppliers.push(sup);
+            saveLocal();
+            if (sbClient) await sbClient.from('suppliers').insert(sup);
+            e.target.reset(); closeSupplierModal(); refreshAllViews(); showToast('Fornecedor salvo!', 'success');
+        }
+        async function deleteSupplier(id) {
+            state.suppliers = state.suppliers.filter(s => s.id !== id);
+            saveLocal();
+            if (sbClient) await sbClient.from('suppliers').delete().eq('id', id);
+            refreshAllViews();
+        }
+        async function syncCategoriesToCloud() {
+            state.settings.categories = state.categories;
+            saveLocal();
+            if (sbClient) {
+                await sbClient.from('app_settings').upsert({
+                    ...state.settings,
+                    categories: state.categories,
+                    updated_at: new Date().toISOString()
+                });
+            }
+        }
+        async function addCategory(e) {
+            e.preventDefault();
+            const v = document.getElementById('new-category-name').value.trim();
+            if (!v) return;
+            if (state.categories.some(c => c.toLowerCase() === v.toLowerCase())) {
+                return showToast('Esta categoria já existe.', 'warning');
+            }
+            state.categories.push(v);
+            e.target.reset();
+            await syncCategoriesToCloud();
+            refreshAllViews();
+            showToast(`Categoria "${v}" adicionada!`, 'success');
+        }
+        async function renameCategory(oldName) {
+            const next = prompt(`Renomear categoria "${oldName}" para:`, oldName);
+            if (!next) return;
+            const clean = next.trim();
+            if (!clean || clean === oldName) return;
+            if (state.categories.some(c => c.toLowerCase() === clean.toLowerCase())) {
+                return showToast('Já existe uma categoria com esse nome.', 'warning');
+            }
+            state.categories = state.categories.map(c => c === oldName ? clean : c);
+            state.products.forEach(p => {
+                if (p.category === oldName) p.category = clean;
+            });
+            await syncCategoriesToCloud();
+            if (sbClient) {
+                await sbClient.from('products').update({ category: clean }).eq('category', oldName);
+            }
+            refreshAllViews();
+            showToast(`Categoria renomeada para "${clean}"!`, 'success');
+        }
+        async function deleteCategory(c) {
+            const inUse = state.products.filter(p => p.category === c).length;
+            if (inUse > 0) {
+                return showToast(`Não é possível excluir: há ${inUse} produto(s) nesta categoria. Renomeie ou mova os itens antes.`, 'warning');
+            }
+            state.categories = state.categories.filter(x => x !== c);
+            await syncCategoriesToCloud();
+            refreshAllViews();
+            showToast('Categoria removida.', 'info');
         }
         function openSupplierModal() { document.getElementById('supplier-modal').classList.remove('hidden'); }
         function closeSupplierModal() { document.getElementById('supplier-modal').classList.add('hidden'); }
@@ -1696,11 +1963,33 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
 
                 if (setRes.data) {
                     state.settings = setRes.data;
+                    if (Array.isArray(setRes.data.categories) && setRes.data.categories.length) {
+                        state.categories = setRes.data.categories;
+                    }
                     applyTheme(state.settings.theme || 'orange', false);
                     updateBranding();
                 }
                 if (supRes.data) state.suppliers = supRes.data;
-                if (prodRes.data) state.products = prodRes.data;
+                if (prodRes.data) {
+                    // Preserva campos locais estendidos (foto/unidade/localização) caso a coluna ainda não exista no Supabase
+                    const localMap = new Map(state.products.map(p => [p.id, p]));
+                    state.products = prodRes.data.map(cp => {
+                        const lp = localMap.get(cp.id) || {};
+                        return {
+                            ...lp,
+                            ...cp,
+                            image_url: cp.image_url || lp.image_url || '',
+                            unit: cp.unit || lp.unit || 'UN',
+                            location: cp.location || lp.location || '',
+                            expiry_date: cp.expiry_date || lp.expiry_date || null,
+                            notes: cp.notes || lp.notes || ''
+                        };
+                    });
+                    // Garante que categorias usadas nos produtos apareçam na lista
+                    state.products.forEach(p => {
+                        if (p.category && !state.categories.includes(p.category)) state.categories.push(p.category);
+                    });
+                }
                 if (movRes.data) state.movements = movRes.data;
                 saveLocal();
                 refreshAllViews();
