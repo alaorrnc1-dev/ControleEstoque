@@ -167,6 +167,11 @@
                 <span class="hidden md:inline">Estoque</span>
             </a>
 
+            <a href="fidelidade.html" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-xs sm:text-sm font-medium transition" title="Abrir Fidelidade & Descontos">
+                <i data-lucide="award" class="w-4 h-4 text-emerald-400"></i>
+                <span class="hidden md:inline">Fidelidade</span>
+            </a>
+
             <a href="index.html" class="p-2 rounded-xl bg-bgCard hover:bg-gray-700 border border-borderSubtle text-gray-300 hover:text-accent transition" title="Voltar ao Portal / Trocar Usuário">
                 <i data-lucide="layout-grid" class="w-4 h-4"></i>
             </a>
@@ -265,6 +270,49 @@
                 <div class="bg-bgDark border border-borderSubtle rounded-2xl p-4 text-center">
                     <p class="text-xs text-gray-400 uppercase">Total a Pagar</p>
                     <p id="checkout-total-display" class="text-3xl font-extrabold text-accent mt-1">R$ 0,00</p>
+                </div>
+
+                <!-- Identificação rápida por Código de Cadastro / Cupom (sem expor CPF/telefone) -->
+                <div class="bg-bgDark border border-borderSubtle rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-semibold text-gray-300 flex items-center gap-1.5">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i> Identificar Cliente por Código
+                        </label>
+                        <span class="text-[10px] text-gray-400">Privacidade protegida</span>
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="checkout-customer-code" type="text" placeholder="Cód. Cliente (ex: CLI-1001)"
+                            onkeydown="if(event.key==='Enter'){event.preventDefault();lookupCustomerByCodeInPDV();}"
+                            class="flex-1 bg-bgCard border border-borderSubtle rounded-lg px-3 py-2 text-xs uppercase font-semibold focus:outline-none focus:border-accent">
+                        <select id="checkout-promo-select" onchange="applyCheckoutPromoAndLoyalty()"
+                            class="bg-bgCard border border-borderSubtle rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-accent max-w-[155px]">
+                            <option value="">Promoção...</option>
+                        </select>
+                        <button type="button" onclick="lookupCustomerByCodeInPDV()" class="px-3 py-2 rounded-lg bg-accent hover:bg-accentHover text-white text-xs font-bold shrink-0">
+                            Aplicar
+                        </button>
+                    </div>
+
+                    <!-- Banner do Cliente / Desconto aplicado -->
+                    <div id="checkout-loyalty-box" class="hidden bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5 space-y-2 text-xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="font-bold text-emerald-400 flex items-center gap-1 truncate" id="checkout-loyalty-title"></p>
+                                <p id="checkout-loyalty-info" class="text-[11px] text-gray-300 truncate mt-0.5"></p>
+                            </div>
+                            <button type="button" onclick="clearLoyaltyDraft()" class="px-2 py-1 rounded bg-bgDark text-gray-400 hover:text-red-400 text-[11px] shrink-0">Remover</button>
+                        </div>
+                        <div id="checkout-redeem-controls" class="hidden flex flex-wrap gap-3 pt-1.5 border-t border-emerald-500/20 text-[11px] text-gray-200">
+                            <label id="lbl-use-points" class="hidden flex items-center gap-1.5 cursor-pointer">
+                                <input id="chk-use-points" type="checkbox" onchange="applyCheckoutPromoAndLoyalty()" class="rounded bg-bgDark border-borderSubtle text-accent focus:ring-0">
+                                <span id="txt-use-points">Usar pontos</span>
+                            </label>
+                            <label id="lbl-use-cashback" class="hidden flex items-center gap-1.5 cursor-pointer">
+                                <input id="chk-use-cashback" type="checkbox" onchange="applyCheckoutPromoAndLoyalty()" class="rounded bg-bgDark border-borderSubtle text-accent focus:ring-0">
+                                <span id="txt-use-cashback">Usar cashback</span>
+                            </label>
+                        </div>
+                    </div>
                 </div>
 
                 <div>
@@ -385,15 +433,23 @@
         // Mesmas chaves do index.html para compartilhar credenciais e cache no GitHub Pages
         const SB_CONFIG_KEY = 'stockpro_supabase_cfg';
         const STORAGE_KEY = 'stockpro_erp_cloud_v2';
+        const LOYALTY_KEY = 'stockpro_loyalty_v1';
 
         let sbClient = null;
         let sbChannel = null;
         let html5QrCode = null;
         let products = [];
         let settings = { company_name: 'StockPro PDV', logo_url: '', theme: 'orange' };
+        let loyaltyData = {
+            rules: { points_per_real: 1, point_value: 0.05, cashback_pct: 2 },
+            customers: [],
+            campaigns: [],
+            transactions: []
+        };
         let selectedCategory = 'Todas';
         let cart = [];
         let lastReceiptText = '';
+        let activeLoyaltyDraft = null;
 
         const uuid = () => (crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
             const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
@@ -469,13 +525,18 @@
             }
             setSyncUI('syncing');
             try {
-                const [prodRes, setRes] = await Promise.all([
+                const [prodRes, setRes, custRes, campRes] = await Promise.all([
                     sbClient.from('products').select('*').order('name'),
-                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle()
+                    sbClient.from('app_settings').select('*').eq('id', 'default').maybeSingle(),
+                    sbClient.from('loyalty_customers').select('*'),
+                    sbClient.from('loyalty_campaigns').select('*')
                 ]);
                 if (prodRes.error) throw prodRes.error;
                 if (prodRes.data) products = prodRes.data;
                 if (setRes.data) { settings = setRes.data; applyTheme(settings.theme); }
+                if (!custRes.error && custRes.data) loyaltyData.customers = custRes.data;
+                if (!campRes.error && campRes.data && campRes.data.length) loyaltyData.campaigns = campRes.data;
+                localStorage.setItem(LOYALTY_KEY, JSON.stringify(loyaltyData));
                 renderCategories();
                 renderCatalog();
                 setSyncUI('connected');
@@ -587,8 +648,191 @@
 
         function clearCart() {
             cart = [];
+            activeLoyaltyDraft = null;
+            localStorage.removeItem('stockpro_pdv_coupon_draft');
             document.getElementById('cart-discount').value = 0;
             renderCart();
+        }
+
+        function loadLoyaltyCache() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(LOYALTY_KEY) || 'null');
+                if (saved) loyaltyData = { ...loyaltyData, ...saved };
+            } catch (e) {}
+        }
+
+        function populateCheckoutPromos() {
+            loadLoyaltyCache();
+            const sel = document.getElementById('checkout-promo-select');
+            if (!sel) return;
+            const prev = sel.value || (activeLoyaltyDraft && activeLoyaltyDraft.coupon_id) || '';
+            const activeCamps = (loyaltyData.campaigns || []).filter(c => c.active !== false);
+            sel.innerHTML = `<option value="">Promoção...</option>` + activeCamps.map(c =>
+                `<option value="${c.id}" ${c.id === prev ? 'selected' : ''}>${c.code} (${c.type === 'percent' ? c.value + '%' : formatBRL(c.value)})</option>`
+            ).join('');
+        }
+
+        function lookupCustomerByCodeInPDV() {
+            loadLoyaltyCache();
+            const codeInput = (document.getElementById('checkout-customer-code').value || '').trim().toUpperCase();
+            if (!codeInput) {
+                applyCheckoutPromoAndLoyalty();
+                return;
+            }
+            const cust = (loyaltyData.customers || []).find(c =>
+                (c.code || '').toUpperCase() === codeInput ||
+                (c.id || '').toUpperCase().startsWith(codeInput)
+            );
+            if (!cust) {
+                showToast('Código de cliente não encontrado: ' + codeInput, 'warning');
+                return;
+            }
+            activeLoyaltyDraft = {
+                ...(activeLoyaltyDraft || {}),
+                customer_id: cust.id,
+                customer_code: cust.code || codeInput,
+                customer_name: cust.name,
+                customer_points: Number(cust.points) || 0,
+                customer_cashback: Number(cust.cashback) || 0
+            };
+            // Seleciona automaticamente a melhor campanha ativa elegível se nenhuma estiver escolhida
+            const sel = document.getElementById('checkout-promo-select');
+            if (!sel.value && loyaltyData.campaigns && loyaltyData.campaigns.length) {
+                const subtotal = cart.reduce((s, i) => s + (i.unit_price * i.quantity), 0);
+                const eligible = loyaltyData.campaigns.filter(c => c.active !== false && subtotal >= (Number(c.min_purchase) || 0));
+                if (eligible.length) sel.value = eligible[0].id;
+            }
+            applyCheckoutPromoAndLoyalty(true);
+        }
+
+        function applyCheckoutPromoAndLoyalty(notify = false) {
+            loadLoyaltyCache();
+            const subtotal = cart.reduce((s, i) => s + (i.unit_price * i.quantity), 0);
+            const campId = document.getElementById('checkout-promo-select').value;
+            const camp = (loyaltyData.campaigns || []).find(c => c.id === campId);
+            const cust = activeLoyaltyDraft && activeLoyaltyDraft.customer_id
+                ? (loyaltyData.customers || []).find(c => c.id === activeLoyaltyDraft.customer_id)
+                : null;
+
+            let promoDisc = 0;
+            if (camp) {
+                if (subtotal >= (Number(camp.min_purchase) || 0)) {
+                    promoDisc = camp.type === 'percent' ? subtotal * (Number(camp.value) / 100) : Number(camp.value);
+                } else if (notify) {
+                    showToast(`Cupom ${camp.code} exige compra mínima de ${formatBRL(camp.min_purchase)}`, 'warning');
+                }
+            }
+
+            const rules = loyaltyData.rules || { points_per_real: 1, point_value: 0.05, cashback_pct: 2 };
+            const usePts = cust && document.getElementById('chk-use-points').checked;
+            const useCb = cust && document.getElementById('chk-use-cashback').checked;
+
+            const redeemedPoints = usePts ? Math.max(0, Math.floor(Number(cust.points) || 0)) : 0;
+            const ptsDisc = redeemedPoints * (Number(rules.point_value) || 0.05);
+            const maxCb = cust ? Math.max(0, Number(cust.cashback) || 0) : 0;
+            const redeemedCashback = useCb ? Math.min(maxCb, Math.max(0, subtotal - promoDisc - ptsDisc)) : 0;
+
+            const totalDiscount = Math.min(subtotal, Number((promoDisc + ptsDisc + redeemedCashback).toFixed(2)));
+            document.getElementById('cart-discount').value = totalDiscount.toFixed(2);
+            updateCartTotals();
+            const { total } = getTotals();
+            document.getElementById('checkout-total-display').textContent = formatBRL(total);
+            calcChange();
+
+            if (cust || camp) {
+                activeLoyaltyDraft = {
+                    customer_id: cust ? cust.id : '',
+                    customer_code: cust ? (cust.code || '') : '',
+                    customer_name: cust ? cust.name : '',
+                    coupon_id: camp ? camp.id : '',
+                    coupon_code: camp ? camp.code : '',
+                    discount: totalDiscount,
+                    redeemed_points: redeemedPoints,
+                    redeemed_cashback: redeemedCashback
+                };
+                renderCheckoutLoyaltyUI(cust, camp, totalDiscount);
+                if (notify && cust) {
+                    showToast(`Cliente ${cust.code} identificado! Desconto aplicado: ${formatBRL(totalDiscount)}`, 'success');
+                }
+            }
+        }
+
+        function renderCheckoutLoyaltyUI(cust, camp, discountVal) {
+            const box = document.getElementById('checkout-loyalty-box');
+            const titleEl = document.getElementById('checkout-loyalty-title');
+            const infoEl = document.getElementById('checkout-loyalty-info');
+            const redeemWrap = document.getElementById('checkout-redeem-controls');
+            const lblPts = document.getElementById('lbl-use-points');
+            const lblCb = document.getElementById('lbl-use-cashback');
+
+            if (!cust && !camp && !(activeLoyaltyDraft && (activeLoyaltyDraft.customer_name || activeLoyaltyDraft.coupon_code))) {
+                box.classList.add('hidden');
+                return;
+            }
+
+            const codeBadge = (cust && cust.code) || (activeLoyaltyDraft && activeLoyaltyDraft.customer_code);
+            const cname = (cust && cust.name) || (activeLoyaltyDraft && activeLoyaltyDraft.customer_name);
+            titleEl.textContent = cname
+                ? `${codeBadge ? '[' + codeBadge + '] ' : ''}${cname}`
+                : `Cupom ${(camp && camp.code) || activeLoyaltyDraft.coupon_code}`;
+
+            const details = [];
+            if (camp) details.push(`Promo: ${camp.code}`);
+            if (cust) details.push(`Saldo: ${cust.points || 0} pts • ${formatBRL(cust.cashback)}`);
+            if (discountVal > 0) details.push(`Desconto: -${formatBRL(discountVal)}`);
+            infoEl.textContent = details.join(' • ');
+
+            if (cust && ((Number(cust.points) || 0) > 0 || (Number(cust.cashback) || 0) > 0)) {
+                redeemWrap.classList.remove('hidden');
+                const rules = loyaltyData.rules || { point_value: 0.05 };
+                if ((Number(cust.points) || 0) > 0) {
+                    lblPts.classList.remove('hidden');
+                    document.getElementById('txt-use-points').textContent = `Resgatar ${cust.points} pts (${formatBRL(cust.points * rules.point_value)})`;
+                } else {
+                    lblPts.classList.add('hidden');
+                }
+                if ((Number(cust.cashback) || 0) > 0) {
+                    lblCb.classList.remove('hidden');
+                    document.getElementById('txt-use-cashback').textContent = `Usar cashback (${formatBRL(cust.cashback)})`;
+                } else {
+                    lblCb.classList.add('hidden');
+                }
+            } else {
+                redeemWrap.classList.add('hidden');
+            }
+
+            box.classList.remove('hidden');
+        }
+
+        function loadLoyaltyDraft(notify = false) {
+            try {
+                const raw = localStorage.getItem('stockpro_pdv_coupon_draft');
+                if (!raw) return;
+                const draft = JSON.parse(raw);
+                if (draft && (draft.customer_name || draft.customer_code || Number(draft.discount) > 0 || draft.coupon_code)) {
+                    activeLoyaltyDraft = draft;
+                    if (Number(draft.discount) > 0) {
+                        document.getElementById('cart-discount').value = Number(draft.discount).toFixed(2);
+                    }
+                    updateCartTotals();
+                    if (notify) showToast(`Fidelidade aplicada: ${draft.customer_code || draft.customer_name || draft.coupon_code}`, 'success');
+                }
+            } catch (e) {}
+        }
+
+        function clearLoyaltyDraft() {
+            activeLoyaltyDraft = null;
+            localStorage.removeItem('stockpro_pdv_coupon_draft');
+            document.getElementById('checkout-customer-code').value = '';
+            document.getElementById('checkout-promo-select').value = '';
+            document.getElementById('chk-use-points').checked = false;
+            document.getElementById('chk-use-cashback').checked = false;
+            document.getElementById('cart-discount').value = 0;
+            document.getElementById('checkout-loyalty-box').classList.add('hidden');
+            updateCartTotals();
+            const { total } = getTotals();
+            document.getElementById('checkout-total-display').textContent = formatBRL(total);
+            showToast('Desconto de fidelidade removido.', 'info');
         }
 
         function getTotals() {
@@ -644,12 +888,34 @@
 
         // --- CHECKOUT & SUPABASE SALE ---
         function openCheckoutModal() {
-            const { total } = getTotals();
+            loadLoyaltyDraft(false);
+            populateCheckoutPromos();
+            document.getElementById('chk-use-points').checked = false;
+            document.getElementById('chk-use-cashback').checked = false;
+
+            const { total, discount } = getTotals();
             document.getElementById('checkout-total-display').textContent = formatBRL(total);
             document.getElementById('cash-received').value = '';
             document.getElementById('checkout-notes').value = '';
+
+            if (activeLoyaltyDraft) {
+                document.getElementById('checkout-customer-code').value = activeLoyaltyDraft.customer_code || '';
+                const cust = activeLoyaltyDraft.customer_id
+                    ? (loyaltyData.customers || []).find(c => c.id === activeLoyaltyDraft.customer_id)
+                    : null;
+                const camp = activeLoyaltyDraft.coupon_id
+                    ? (loyaltyData.campaigns || []).find(c => c.id === activeLoyaltyDraft.coupon_id)
+                    : null;
+                renderCheckoutLoyaltyUI(cust, camp, discount);
+            } else {
+                document.getElementById('checkout-customer-code').value = '';
+                document.getElementById('checkout-loyalty-box').classList.add('hidden');
+            }
+
             toggleCashInput();
             document.getElementById('checkout-modal').classList.remove('hidden');
+            lucide.createIcons();
+            setTimeout(() => document.getElementById('checkout-customer-code').focus(), 80);
         }
         function closeCheckoutModal() { document.getElementById('checkout-modal').classList.add('hidden'); }
 
@@ -676,7 +942,11 @@
             const payMethod = document.querySelector('input[name="payMethod"]:checked').value;
             const session = JSON.parse(localStorage.getItem('stockpro_active_session') || '{}');
             const operatorTag = session.name ? ` [Op: ${session.name}]` : '';
+            const loyaltyTag = activeLoyaltyDraft && (activeLoyaltyDraft.customer_code || activeLoyaltyDraft.customer_name)
+                ? ` [Cliente: ${activeLoyaltyDraft.customer_code || ''} ${activeLoyaltyDraft.customer_name || ''}]`
+                : '';
             const notes = document.getElementById('checkout-notes').value.trim();
+            const currentLoyalty = activeLoyaltyDraft ? { ...activeLoyaltyDraft } : null;
             const saleId = uuid();
             const shortId = saleId.slice(0, 6).toUpperCase();
             const now = new Date().toISOString();
@@ -721,7 +991,7 @@
                         quantity: item.quantity,
                         previous_qty: prev,
                         new_qty: next,
-                        notes: `Venda PDV #${shortId} (${payMethod.toUpperCase()})${operatorTag}${notes ? ' - ' + notes : ''}`,
+                        notes: `Venda PDV #${shortId} (${payMethod.toUpperCase()})${operatorTag}${loyaltyTag}${notes ? ' - ' + notes : ''}`,
                         created_at: now
                     };
 
@@ -733,8 +1003,45 @@
                     }
                 }
 
+                // 3. Atualiza pontos/cashback do cliente identificado pelo código
+                if (currentLoyalty && currentLoyalty.customer_id) {
+                    loadLoyaltyCache();
+                    const cust = (loyaltyData.customers || []).find(c => c.id === currentLoyalty.customer_id);
+                    if (cust) {
+                        const rules = loyaltyData.rules || { points_per_real: 1, point_value: 0.05, cashback_pct: 2 };
+                        const earnedPts = Math.floor(total * (Number(rules.points_per_real) || 0));
+                        const earnedCb = Number((total * ((Number(rules.cashback_pct) || 0) / 100)).toFixed(2));
+                        const usedPts = Number(currentLoyalty.redeemed_points) || 0;
+                        const usedCb = Number(currentLoyalty.redeemed_cashback) || 0;
+
+                        cust.points = Math.max(0, (Number(cust.points) || 0) - usedPts + earnedPts);
+                        cust.cashback = Math.max(0, Number(((Number(cust.cashback) || 0) - usedCb + earnedCb).toFixed(2)));
+                        currentLoyalty.earned_points = earnedPts;
+                        currentLoyalty.new_points_balance = cust.points;
+
+                        const tx = {
+                            id: uuid(),
+                            customer_id: cust.id,
+                            customer_name: cust.name,
+                            doc_number: `PDV-#${shortId}`,
+                            discount_total: discount,
+                            points_delta: earnedPts - usedPts,
+                            created_at: now
+                        };
+                        loyaltyData.transactions.unshift(tx);
+                        localStorage.setItem(LOYALTY_KEY, JSON.stringify(loyaltyData));
+
+                        if (sbClient) {
+                            await Promise.all([
+                                sbClient.from('loyalty_customers').upsert(cust),
+                                sbClient.from('loyalty_transactions').insert(tx)
+                            ]);
+                        }
+                    }
+                }
+
                 // Gera comprovante
-                buildReceipt(shortId, cart, subtotal, discount, total, payMethod, notes, now);
+                buildReceipt(shortId, cart, subtotal, discount, total, payMethod, notes, now, currentLoyalty);
 
                 // Limpa carrinho e atualiza catálogo
                 clearCart();
@@ -751,7 +1058,7 @@
             }
         }
 
-        function buildReceipt(shortId, items, subtotal, discount, total, payMethod, notes, iso) {
+        function buildReceipt(shortId, items, subtotal, discount, total, payMethod, notes, iso, loyaltyInfo = null) {
             const dt = new Date(iso).toLocaleString('pt-BR');
             const company = settings.company_name || 'StockPro PDV';
             const lines = items.map(i => `
@@ -760,6 +1067,14 @@
                     <span class="shrink-0">${formatBRL(i.unit_price * i.quantity)}</span>
                 </div>
             `).join('');
+            const customerBlock = loyaltyInfo && (loyaltyInfo.customer_code || loyaltyInfo.customer_name) ? `
+                <div class="py-1.5 border-b border-dashed border-gray-400 text-[11px]">
+                    ${loyaltyInfo.customer_code ? `<p><b>Cod. Cliente:</b> ${loyaltyInfo.customer_code}</p>` : ''}
+                    ${loyaltyInfo.customer_name ? `<p><b>Cliente:</b> ${loyaltyInfo.customer_name}</p>` : ''}
+                    ${loyaltyInfo.coupon_code ? `<p><b>Promocao:</b> ${loyaltyInfo.coupon_code}</p>` : ''}
+                    ${typeof loyaltyInfo.earned_points === 'number' ? `<p><b>Pontos:</b> +${loyaltyInfo.earned_points} (Saldo: ${loyaltyInfo.new_points_balance})</p>` : ''}
+                </div>
+            ` : '';
 
             document.getElementById('receipt-print-area').innerHTML = `
                 <div class="text-center border-b border-dashed border-gray-400 pb-2">
@@ -768,6 +1083,7 @@
                     <p>COMPROVANTE NÃO FISCAL</p>
                     <p>Venda #${shortId} • ${dt}</p>
                 </div>
+                ${customerBlock}
                 <div class="py-2 space-y-1 border-b border-dashed border-gray-400">${lines}</div>
                 <div class="pt-1 space-y-0.5">
                     <div class="flex justify-between"><span>Subtotal:</span><span>${formatBRL(subtotal)}</span></div>
@@ -780,6 +1096,7 @@
             `;
 
             lastReceiptText = `*${company}*\nVenda #${shortId} (${dt})\n` +
+                (loyaltyInfo && (loyaltyInfo.customer_code || loyaltyInfo.customer_name) ? `Cliente: [${loyaltyInfo.customer_code || ''}] ${loyaltyInfo.customer_name || ''}\n` : '') +
                 items.map(i => `${i.quantity}x ${i.name}: ${formatBRL(i.unit_price * i.quantity)}`).join('\n') +
                 `\n*Total: ${formatBRL(total)}* (${payMethod.toUpperCase()})`;
         }
@@ -839,29 +1156,22 @@
                 console.warn('Erro ao ler cache local no PDV:', e);
             }
 
+            loadLoyaltyCache();
             applyTheme(settings.theme || 'orange');
             renderCategories();
             renderCatalog();
             renderCart();
+            loadLoyaltyDraft(true);
             setSyncUI('offline');
 
-            try {
-                const cfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
-                if (cfg.url && cfg.key) {
-                    document.getElementById('cfg-url').value = cfg.url;
-                    document.getElementById('cfg-key').value = cfg.key;
-                    await connectSupabase(cfg.url, cfg.key);
-                }
-            } catch (e) {
-                console.warn('Erro ao carregar configuração do Supabase no PDV:', e);
+            const sbCfg = JSON.parse(localStorage.getItem(SB_CONFIG_KEY) || '{}');
+            if (sbCfg.url && sbCfg.key) {
+                await connectSupabase(sbCfg.url, sbCfg.key);
             }
 
-            // Atalho F2 para abrir o modal de pagamento
-            window.addEventListener('keydown', (e) => {
-                if (e.key === 'F2' && cart.length > 0) {
-                    e.preventDefault();
-                    openCheckoutModal();
-                }
+            window.addEventListener('focus', () => loadLoyaltyDraft(false));
+            window.addEventListener('storage', (e) => {
+                if (e.key === 'stockpro_pdv_coupon_draft') loadLoyaltyDraft(true);
             });
 
             lucide.createIcons();
