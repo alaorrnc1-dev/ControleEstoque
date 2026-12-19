@@ -1667,6 +1667,18 @@ create policy "allow_all_movements" on stock_movements for all using (true) with
             }).join('') || `<tr><td colspan="5" class="py-8 text-center text-gray-400">Nenhuma movimentação encontrada.</td></tr>`;
         }
 
+        function refreshAllViews() {
+            populateFilterSelects();
+            populateMovementSelect();
+            renderDashboard();
+            renderProducts();
+            renderRecentMovements();
+            renderInventory();
+            renderSuppliersAndCategories();
+            renderHistory();
+            lucide.createIcons();
+        }
+
         async function pullCloudToLocal(notify = true) {
             if (!sbClient) return notify && showToast('Supabase não conectado.', 'warning');
             if (isPulling) return;
